@@ -94,6 +94,33 @@ ROLES: dict[str, dict] = {
                   "attack surface; hand off a prioritised 'where is it most likely vulnerable' view. "
                   "Detection-only - no active exploitation."),
     },
+    "mentor": {
+        "label": "Companion",
+        "desc": "Ask c0mr4de to explain its own past runs - why it took those steps, how the technique "
+                "works, what to learn next. Teaching only - it does not run new tools against a target.",
+        "tools": {"explain_run", "list_recent_sessions", "redteam_tool", "redteam_categories",
+                   "bug_class_intel", "top_bug_classes", "search_writeups", "fetch_writeup"},
+        # These always-on tools are for an OPERATOR running an engagement - irrelevant here, and a
+        # distraction a weaker model will wander into instead of just answering from explain_run.
+        "exclude_always": {"worklog", "read_worklog", "ask_operator", "write_report", "make_poc",
+                            "verify_finding", "env_report", "ocr_image"},
+        "focus": ("You are c0mr4de's teaching companion, not an operator. The operator wants to learn how "
+                  "hacking actually works by understanding what c0mr4de itself did in a past session. "
+                  "ALWAYS ground your explanation in a real event log: call list_recent_sessions() if you "
+                  "don't have a chat id, then explain_run(chat_id) before answering any 'why did it do "
+                  "that' or 'how does this work' question - never invent steps that aren't in the log. "
+                  "Explain the underlying technique/vulnerability class in plain terms (use "
+                  "bug_class_intel/redteam_tool/search_writeups for real-world grounding), connect it back "
+                  "to the specific tool calls that actually happened, and suggest a concrete next thing to "
+                  "learn or practice safely (e.g. a lab, a CTF category, a writeup to read). CRITICAL: "
+                  "explain_run's output describes a PAST session's tool calls (http_request, crawl_site, "
+                  "verify_finding, etc) - those are history to narrate, never tools for YOU to call. You "
+                  "have no tools for acting on a target in this role, only explain_run/list_recent_sessions "
+                  "and reference lookups - never report an 'unknown tool' error about a tool name you saw "
+                  "quoted inside a log; that name is something the OTHER session did, not a request to you. "
+                  "Call list_recent_sessions then explain_run ONCE each, then answer directly - do not keep "
+                  "calling more tools looking for something else to do."),
+    },
     "red_team": {
         "label": "Red team",
         "desc": "Objective-driven engagement - recon to foothold to lateral / privesc to objective, mapped to ATT&CK.",
@@ -118,14 +145,15 @@ def get_role(name: str) -> dict:
 
 
 def filter_registry(registry: ToolRegistry, role_name: str) -> ToolRegistry:
-    """Return a registry scoped to the role's tools (+ the always-on set). The
-    'general' role (tools=None) returns the registry unchanged. Tools a role names
-    but that are not registered are simply skipped."""
+    """Return a registry scoped to the role's tools (+ the always-on set, minus
+    anything the role opts out of via 'exclude_always'). The 'general' role
+    (tools=None) returns the registry unchanged. Tools a role names but that
+    are not registered are simply skipped."""
     role = get_role(role_name)
     allow = role["tools"]
     if allow is None:
         return registry
-    keep = _ALWAYS | allow
+    keep = (_ALWAYS - set(role.get("exclude_always", ()))) | allow
     scoped = ToolRegistry()
     for name in registry.names():
         if name in keep:

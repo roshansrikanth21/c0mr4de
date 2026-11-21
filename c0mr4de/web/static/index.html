@@ -440,6 +440,30 @@
   #pluginPill.ok .dot{background:var(--ok)}
   #pluginPill .lab{letter-spacing:.11em;text-transform:uppercase;color:var(--faint)}
   #pluginmodal{width:760px}
+  #companionPill{display:inline-flex;align-items:center;gap:6px;cursor:pointer;background:transparent;border:none;
+    padding:0;font:inherit}
+  #companionPill:hover{color:var(--txt)}
+  #companionPill .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
+  #companionPill.ok .dot{background:var(--ok)}
+  #companionPill .lab{letter-spacing:.11em;text-transform:uppercase;color:var(--faint)}
+  #companionov{justify-content:flex-end;padding:0}
+  #companionmodal{margin:0;width:420px;max-width:92vw;height:100vh;max-height:100vh;border-radius:0;
+    display:flex;flex-direction:column}
+  #companionmodal .mb{flex:1;display:flex;flex-direction:column;padding:0;overflow:hidden}
+  .mentorTop{padding:10px 16px;border-bottom:1px solid var(--line)}
+  .mentorTop select{width:100%}
+  .mentorFeed{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+  .mentorMsg{font-size:13px;line-height:1.55;white-space:pre-wrap}
+  .mentorMsg.user{color:var(--txt);align-self:flex-end;background:var(--line);border-radius:10px;
+    padding:8px 12px;max-width:88%}
+  .mentorMsg.bot{color:var(--txt);align-self:flex-start;max-width:96%}
+  .mentorMsg .p{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);
+    display:block;margin-bottom:4px}
+  .mentorMsg .step{color:var(--faint);font-size:11px}
+  .mentorRow{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line);align-items:flex-end}
+  .mentorRow textarea{flex:1;resize:none;background:var(--bg);border:1px solid var(--line);border-radius:8px;
+    color:var(--txt);padding:8px 10px;font-size:13px;max-height:110px;font-family:inherit}
+  .mentorRow button{flex:none}
   .pluginintro{color:var(--faint);font-size:11.5px;line-height:1.6;margin-bottom:8px}
   .pluginintro b{color:var(--muted);font-weight:600}
   .pluginscope{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;color:var(--muted);
@@ -516,6 +540,7 @@
       <button id="sysPill" style="margin-left:auto" title="System &amp; setup - what's configured, what's missing, where c0mr4de works"><span class="dot"></span><span class="lab">system</span><span class="val" id="sysPillTxt" style="color:var(--muted);font-weight:500">...</span></button>
       <button id="keysPill" title="Model providers &amp; API keys - connect a fast/capable brain"><span class="dot"></span><span class="lab">keys</span><span class="val" id="keysPillTxt" style="color:var(--muted);font-weight:500">...</span></button>
       <button id="pluginPill" title="Plugin Mode - give Claude, Claude Code or OpenCode direct access to c0mr4de's tools"><span class="dot"></span><span class="lab">plugin</span><span class="val" id="pluginPillTxt" style="color:var(--muted);font-weight:500">...</span></button>
+      <button id="companionPill" title="Companion - ask c0mr4de to explain its own past runs, step by step"><span class="dot ok"></span><span class="lab">companion</span></button>
       <div class="sb" id="sb-right"><span class="lab">mode</span><span class="val" id="st-mode">agent</span></div>
     </div>
 
@@ -642,6 +667,18 @@
       <div class="pluginintro">c0mr4de already runs an MCP server (<code style="color:var(--muted)">c0mr4de mcp</code>) exposing all its tools - connect any of these clients and it can use c0mr4de's recon, CVE-intel, Intel Map and knowledge base directly, with the same scope + approval gates as everywhere else in c0mr4de.</div>
       <div class="pluginscope" id="pluginScope">loading scope…</div>
       <div id="pluginCards">loading…</div>
+    </div>
+  </div></div>
+
+  <!-- COMPANION -->
+  <div id="companionov" class="overlay"><div id="companionmodal" class="modalbox">
+    <div class="mh"><b>Companion</b>
+      <span style="color:var(--faint);margin-left:10px;font-size:11px">ask c0mr4de to explain what it did, and why</span>
+      <span class="x" id="companionClose" style="margin-left:auto"><svg class="ic" viewBox="0 0 24 24" width="17" height="17"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span></div>
+    <div class="mb">
+      <div class="mentorTop"><select class="selctrl" id="mentorSession"><option value="">most recent session</option></select></div>
+      <div class="mentorFeed" id="mentorFeed"><div class="mentorMsg bot"><span class="p">companion</span>Ask me why I did something in a past run, how a technique works, or what to learn next. I only explain - I never run tools against a target from here.</div></div>
+      <div class="mentorRow"><textarea id="mentorInput" rows="1" placeholder="why did you try that endpoint? how does IDOR actually work?"></textarea><button id="mentorSend">ask</button></div>
     </div>
   </div></div>
 
@@ -1507,6 +1544,72 @@ async function go(){
   };
   es.onerror=()=>{es.close();endRun('');};
 }
+/* ---- companion: ask c0mr4de to explain its own past runs ---- */
+const companionov=document.getElementById('companionov'), companionPill=document.getElementById('companionPill');
+const mentorFeed=document.getElementById('mentorFeed'), mentorSessionPick=document.getElementById('mentorSession');
+let companionChatId=null, companionES=null, companionBusy=false;
+
+async function ensureCompanionChat(){
+  if(companionChatId) return companionChatId;
+  const list=await fetch('/chats').then(r=>r.json()).catch(()=>[]);
+  const existing=(list||[]).find(c=>c.role==='mentor');
+  if(existing){companionChatId=existing.id;}
+  else{const r=await fetch('/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({role:'mentor'})}); companionChatId=(await r.json()).id;}
+  return companionChatId;
+}
+
+function mentorBubble(role,html){
+  const d=document.createElement('div'); d.className='mentorMsg '+(role==='you'?'user':'bot');
+  d.innerHTML=(role!=='you'?'<span class="p">'+esc(role)+'</span>':'')+html;
+  mentorFeed.appendChild(d); mentorFeed.scrollTop=mentorFeed.scrollHeight; return d;
+}
+
+async function loadMentorSessions(){
+  const list=await fetch('/chats').then(r=>r.json()).catch(()=>[]);
+  const real=(list||[]).filter(c=>c.role!=='mentor');
+  mentorSessionPick.innerHTML='<option value="">most recent session</option>'+
+    real.map(c=>`<option value="${esc(c.id)}">${esc(c.title)} · ${esc(c.role)}</option>`).join('');
+}
+
+async function loadCompanionFeed(){
+  const cid=await ensureCompanionChat();
+  const doc=await fetch('/chats/'+cid).then(r=>r.json()).catch(()=>null);
+  mentorFeed.innerHTML='<div class="mentorMsg bot"><span class="p">companion</span>Ask me why I did something in a past run, how a technique works, or what to learn next. I only explain - I never run tools against a target from here.</div>';
+  for(const t of (doc&&doc.turns)||[]){
+    if(t.role==='user') mentorBubble('you',esc(t.content));
+    else if(t.role==='summary') mentorBubble('companion',esc(t.content).replace(/\n/g,'<br>'));
+  }
+}
+
+async function mentorSend(){
+  if(companionBusy) return;
+  const input=document.getElementById('mentorInput'); const q=input.value.trim(); if(!q) return;
+  const cid=await ensureCompanionChat();
+  const picked=mentorSessionPick.value;
+  let task=q;
+  if(picked){const label=mentorSessionPick.options[mentorSessionPick.selectedIndex].text; task=`[about session ${picked} - "${label}"] ${q}`;}
+  mentorBubble('you',esc(q)); input.value=''; input.style.height='auto';
+  companionBusy=true; const sendBtn=document.getElementById('mentorSend'); sendBtn.disabled=true; sendBtn.textContent='…';
+  const thinking=mentorBubble('companion','<span class="step">thinking…</span>');
+  let steps=[];
+  const es=new EventSource('/run?mode=agent&chat_id='+encodeURIComponent(cid)+'&task='+encodeURIComponent(task));
+  companionES=es;
+  es.onmessage=ev=>{
+    const {kind,data}=JSON.parse(ev.data);
+    if(kind==='tool_call'){steps.push('checking '+esc(data.name)+'…'); thinking.innerHTML='<span class="p">companion</span><span class="step">'+steps[steps.length-1]+'</span>';}
+    else if(kind==='final'||kind==='error'){thinking.innerHTML='<span class="p">companion</span>'+esc(data.text||'(no answer)').replace(/\n/g,'<br>');}
+    else if(kind==='done'){es.close(); companionBusy=false; sendBtn.disabled=false; sendBtn.textContent='ask'; mentorFeed.scrollTop=mentorFeed.scrollHeight; loadChats();}
+  };
+  es.onerror=()=>{es.close(); companionBusy=false; sendBtn.disabled=false; sendBtn.textContent='ask'; thinking.innerHTML='<span class="p">companion</span>connection dropped - try again.';};
+}
+document.getElementById('mentorSend').onclick=mentorSend;
+document.getElementById('mentorInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();mentorSend();}});
+document.getElementById('mentorInput').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,110)+'px';});
+companionPill.onclick=async()=>{toggleSide&&toggleSide(false);companionov.classList.add('on');await loadMentorSessions();await loadCompanionFeed();};
+document.getElementById('companionClose').onclick=()=>companionov.classList.remove('on');
+companionov.onclick=e=>{if(e.target===companionov)companionov.classList.remove('on');};
+
 showEmpty();
 loadChats();
 loadRoles();

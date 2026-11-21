@@ -72,6 +72,12 @@ def main() -> None:
     im_p.add_argument("--out", type=Path, default=Path("workspace/intel-map"))
     im_p.add_argument("--ingest", action="store_true", help="Also embed a frequency summary into the vector store")
 
+    rt_p = sub.add_parser("redteam-tools",
+                          help="Build the RedTeam-Tools catalog: instant lookup of known tools by category "
+                               "(AD/Kerberos, credential access, lateral movement, C2, password attacks)")
+    rt_p.add_argument("--out", type=Path, default=Path("workspace/redteam-tools"))
+    rt_p.add_argument("--ingest", action="store_true", help="Also embed the catalog into the vector store")
+
     graph_p = sub.add_parser("graph", help="Build + render the memory knowledge graph (relationships across playbooks/vault)")
     graph_p.add_argument("--topic", default="", help="Print graph recall for a topic instead of rendering")
 
@@ -221,6 +227,26 @@ def main() -> None:
         else:
             print("ready for bug_class_intel()/top_bug_classes() tools. Add --ingest to also embed a "
                   "frequency summary into consult_knowledge.")
+        return
+
+    if args.command == "redteam-tools":
+        from c0mr4de.memory.redteam_tools import build_index, build_summary_doc, write_index
+
+        index = build_index()
+        path = write_index(index, args.out)
+        print(f"built index: {index['total_items']} tools across {len(index['categories'])} categories -> {path}")
+        if args.ingest:
+            from c0mr4de.memory.ingest import ingest_directory
+            from c0mr4de.memory.vectorstore import VectorStore
+
+            summary_dir = args.out / "_summary"
+            summary_dir.mkdir(parents=True, exist_ok=True)
+            (summary_dir / "redteam-tools-summary.md").write_text(build_summary_doc(index), encoding="utf-8")
+            store = VectorStore()
+            n = ingest_directory(store, summary_dir, "source:redteam-tools")
+            print(f"ingested {n} chunks; store now holds {store.count()} total")
+        else:
+            print("ready for redteam_tool()/redteam_categories() tools. Add --ingest to also embed into consult_knowledge.")
         return
 
     if args.command == "laya-dataset":
