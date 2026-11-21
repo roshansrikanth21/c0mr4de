@@ -110,6 +110,15 @@ def chats_list():
     return chats.list_chats()
 
 
+@app.get("/suggest-history")
+def suggest_history(scope: str = "main"):
+    """Ghost-text source: past user inputs, scoped to the companion's own
+    questions ('companion') or everything else ('main'). No model call - the
+    frontend prefix-matches this list client-side for instant suggestions."""
+    want_mentor = scope == "companion"
+    return {"items": chats.all_user_inputs(lambda r: (r == "mentor") == want_mentor)}
+
+
 @app.post("/chats/new")
 def chats_new(role: str = Body("general", embed=True)):
     return chats.new_chat(role=role if role in roles.ROLES else "general")

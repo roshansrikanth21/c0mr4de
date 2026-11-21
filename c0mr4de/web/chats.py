@@ -89,6 +89,31 @@ def set_role(chat_id: str, role: str) -> bool:
     return True
 
 
+def all_user_inputs(role_filter=None, limit: int = 300) -> list[str]:
+    """Flat, deduped, most-recent-first list of past user-typed inputs across
+    chats - the data source for the composer's ghost-text suggestions. No
+    content analysis, just raw history: fast, local, no model call needed.
+    `role_filter(chat_role) -> bool` optionally scopes which chats count."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for meta in list_chats():
+        if role_filter is not None and not role_filter(meta.get("role", "general")):
+            continue
+        doc = get_chat(meta["id"])
+        if not doc:
+            continue
+        for turn in reversed(doc.get("turns", [])):
+            if turn["role"] != "user":
+                continue
+            text = turn["content"].strip()
+            if text and text not in seen:
+                seen.add(text)
+                out.append(text)
+            if len(out) >= limit:
+                return out
+    return out
+
+
 def prior_context(chat_id: str, max_chars: int = 1200) -> str:
     """A short recap of what happened earlier in this chat, injected so a
     follow-up run has continuity without replaying the whole tool history."""

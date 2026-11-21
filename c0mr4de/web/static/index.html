@@ -253,9 +253,16 @@
   #drop .ic{width:13px;height:13px}
   #drop .files{color:var(--txt)}
   .inputrow{display:flex;gap:10px;align-items:flex-end}
-  #task{flex:1;background:var(--bg);color:var(--txt);border:1px solid var(--line2);border-radius:var(--r);padding:12px 14px;
-    font-family:var(--mono);font-size:13px;resize:none;line-height:1.5;max-height:170px;transition:border-color .14s}
-  #task:focus{outline:none;border-color:var(--accent)}
+  .ghostbox{position:relative;flex:1;background:var(--bg);border:1px solid var(--line2);border-radius:var(--r);
+    transition:border-color .14s}
+  .ghostbox:focus-within{border-color:var(--accent)}
+  .ghosttext{position:absolute;inset:0;pointer-events:none;white-space:pre-wrap;word-wrap:break-word;
+    overflow:hidden;font-family:var(--mono);font-size:13px;line-height:1.5;padding:12px 14px}
+  .ghosttext .typed{visibility:hidden}
+  .ghosttext .sugg{color:var(--faint)}
+  #task{position:relative;z-index:1;width:100%;display:block;background:transparent;color:var(--txt);border:none;
+    padding:12px 14px;font-family:var(--mono);font-size:13px;resize:none;line-height:1.5;max-height:170px}
+  #task:focus{outline:none}
   #task::placeholder{color:var(--faint)}
   #send{background:var(--accent);color:var(--accent-ink);border:none;border-radius:var(--r);padding:0 24px;height:46px;font-size:13px;
     font-weight:600;cursor:pointer;transition:filter .14s;display:flex;align-items:center;gap:8px;flex:none}
@@ -461,8 +468,12 @@
     display:block;margin-bottom:4px}
   .mentorMsg .step{color:var(--faint);font-size:11px}
   .mentorRow{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line);align-items:flex-end}
-  .mentorRow textarea{flex:1;resize:none;background:var(--bg);border:1px solid var(--line);border-radius:8px;
-    color:var(--txt);padding:8px 10px;font-size:13px;max-height:110px;font-family:inherit}
+  .ghostboxSm{position:relative;flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+  .ghostboxSm:focus-within{border-color:var(--accent)}
+  .ghostboxSm .ghosttext{padding:8px 10px;font-family:inherit;font-size:13px;line-height:1.4}
+  .mentorRow textarea{position:relative;z-index:1;width:100%;display:block;resize:none;background:transparent;
+    border:none;color:var(--txt);padding:8px 10px;font-size:13px;max-height:110px;font-family:inherit}
+  .mentorRow textarea:focus{outline:none}
   .mentorRow button{flex:none}
   .pluginintro{color:var(--faint);font-size:11.5px;line-height:1.6;margin-bottom:8px}
   .pluginintro b{color:var(--muted);font-weight:600}
@@ -570,7 +581,7 @@
       </div>
       <input type="file" id="picker" multiple hidden />
       <div class="inputrow">
-        <textarea id="task" rows="1" placeholder="pentest http://localhost:3000, chain vulns, write a report"></textarea>
+        <div class="ghostbox"><div class="ghosttext" id="taskGhost"></div><textarea id="task" rows="1" placeholder="pentest http://localhost:3000, chain vulns, write a report"></textarea></div>
         <button id="send">run</button>
       </div>
     </div></div>
@@ -678,7 +689,7 @@
     <div class="mb">
       <div class="mentorTop"><select class="selctrl" id="mentorSession"><option value="">most recent session</option></select></div>
       <div class="mentorFeed" id="mentorFeed"><div class="mentorMsg bot"><span class="p">companion</span>Ask me why I did something in a past run, how a technique works, or what to learn next. I only explain - I never run tools against a target from here.</div></div>
-      <div class="mentorRow"><textarea id="mentorInput" rows="1" placeholder="why did you try that endpoint? how does IDOR actually work?"></textarea><button id="mentorSend">ask</button></div>
+      <div class="mentorRow"><div class="ghostboxSm"><div class="ghosttext" id="mentorGhost"></div><textarea id="mentorInput" rows="1" placeholder="why did you try that endpoint? how does IDOR actually work?"></textarea></div><button id="mentorSend">ask</button></div>
     </div>
   </div></div>
 
@@ -1516,7 +1527,7 @@ function endRun(state){
   if(state==='done'){setActivity('Run complete',{done:true}); setState('done'); setTimeout(()=>{if(!running)showActivity(false);},2200);}
   else if(state==='stopped'){setActivity('Stopped',{done:true}); if(stState.textContent==='running')setState('idle'); setTimeout(()=>{if(!running)showActivity(false);},1600);}
   else {showActivity(false); if(stState.textContent==='running')setState('idle');}
-  loadChats();
+  loadChats(); loadSuggestHistory();
 }
 
 async function go(){
@@ -1599,7 +1610,7 @@ async function mentorSend(){
     const {kind,data}=JSON.parse(ev.data);
     if(kind==='tool_call'){steps.push('checking '+esc(data.name)+'…'); thinking.innerHTML='<span class="p">companion</span><span class="step">'+steps[steps.length-1]+'</span>';}
     else if(kind==='final'||kind==='error'){thinking.innerHTML='<span class="p">companion</span>'+esc(data.text||'(no answer)').replace(/\n/g,'<br>');}
-    else if(kind==='done'){es.close(); companionBusy=false; sendBtn.disabled=false; sendBtn.textContent='ask'; mentorFeed.scrollTop=mentorFeed.scrollHeight; loadChats();}
+    else if(kind==='done'){es.close(); companionBusy=false; sendBtn.disabled=false; sendBtn.textContent='ask'; mentorFeed.scrollTop=mentorFeed.scrollHeight; loadChats(); loadSuggestHistory();}
   };
   es.onerror=()=>{es.close(); companionBusy=false; sendBtn.disabled=false; sendBtn.textContent='ask'; thinking.innerHTML='<span class="p">companion</span>connection dropped - try again.';};
 }
@@ -1610,6 +1621,53 @@ companionPill.onclick=async()=>{toggleSide&&toggleSide(false);companionov.classL
 document.getElementById('companionClose').onclick=()=>companionov.classList.remove('on');
 companionov.onclick=e=>{if(e.target===companionov)companionov.classList.remove('on');};
 
+/* ---- ghost-text suggestions: local history, no network per keystroke ---- */
+let suggestHistory={main:[],companion:[]};
+async function loadSuggestHistory(){
+  try{
+    const [m,c]=await Promise.all([
+      fetch('/suggest-history?scope=main').then(r=>r.json()),
+      fetch('/suggest-history?scope=companion').then(r=>r.json())
+    ]);
+    suggestHistory.main=m.items||[]; suggestHistory.companion=c.items||[];
+  }catch(e){}
+}
+function bestSuggestion(list,typed){
+  if(!typed) return '';
+  const t=typed.toLowerCase();
+  let best='';
+  for(const cand of list){
+    if(cand.length>typed.length && cand.toLowerCase().startsWith(t)){
+      if(!best||cand.length<best.length) best=cand;   // shortest matching completion = least extra to accept
+    }
+  }
+  return best?best.slice(typed.length):'';
+}
+function wireGhost(inputEl,ghostEl,historyKey){
+  function render(){
+    const typed=inputEl.value;
+    const tail=bestSuggestion(suggestHistory[historyKey],typed);
+    inputEl.dataset.ghost=tail;
+    ghostEl.innerHTML='<span class="typed">'+esc(typed)+'</span>'+(tail?'<span class="sugg">'+esc(tail)+'</span>':'');
+    ghostEl.scrollTop=inputEl.scrollTop;
+  }
+  inputEl.addEventListener('input',render);
+  inputEl.addEventListener('scroll',()=>{ghostEl.scrollTop=inputEl.scrollTop;});
+  inputEl.addEventListener('keydown',e=>{
+    const tail=inputEl.dataset.ghost||'';
+    const atEnd=inputEl.selectionStart===inputEl.value.length&&inputEl.selectionStart===inputEl.selectionEnd;
+    if(tail&&atEnd&&(e.key==='Tab'||e.key==='ArrowRight')){
+      e.preventDefault();
+      inputEl.value=inputEl.value+tail;
+      inputEl.dispatchEvent(new Event('input'));
+      inputEl.setSelectionRange(inputEl.value.length,inputEl.value.length);
+    }
+  });
+  render();
+}
+wireGhost(taskEl,document.getElementById('taskGhost'),'main');
+wireGhost(document.getElementById('mentorInput'),document.getElementById('mentorGhost'),'companion');
+
 showEmpty();
 loadChats();
 loadRoles();
@@ -1617,6 +1675,7 @@ loadModels();
 loadSystem();
 loadProviders();
 loadPluginMode();
+loadSuggestHistory();
 </script>
 </body>
 </html>
