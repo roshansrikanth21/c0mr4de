@@ -239,6 +239,34 @@
   .verdict .vev{margin-top:9px;white-space:pre-wrap;color:var(--muted);line-height:1.6}
   .verdict .vrepro{margin-top:9px;white-space:pre;background:var(--surface);border:1px solid var(--line);
     border-radius:var(--r-sm);padding:9px 11px;font-size:11px;overflow-x:auto;color:var(--txt)}
+  /* traffic / repeater */
+  #trmodal{width:880px}
+  .trhist{max-height:230px;overflow-y:auto;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface)}
+  .trrow{display:flex;gap:9px;align-items:center;padding:7px 11px;border-bottom:1px solid var(--line);cursor:pointer;
+    font-family:var(--mono);font-size:11px;color:var(--muted);transition:background .12s}
+  .trrow:last-child{border-bottom:none}
+  .trrow:hover{background:var(--surface2)}
+  .trrow.sel{background:var(--accent-dim)}
+  .trrow .m{color:var(--accent);font-weight:600;min-width:46px}
+  .trrow .s{min-width:34px;color:var(--txt)}
+  .trrow .u{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+  .trrow .rp{color:var(--accent);font-size:9px;letter-spacing:.1em;border:1px solid var(--line2);border-radius:3px;padding:1px 5px}
+  .trempty{padding:16px;color:var(--faint);font-size:11px;text-align:center}
+  .trgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+  .trgrid textarea,.trgrid pre{width:100%;background:var(--surface2);border:1px solid var(--line2);color:var(--txt);
+    border-radius:var(--r-sm);padding:9px 11px;font-family:var(--mono);font-size:11px;resize:vertical;margin:0;
+    min-height:220px;max-height:340px;overflow:auto;white-space:pre-wrap;box-sizing:border-box}
+  .trgrid textarea:focus{outline:none;border-color:var(--accent)}
+  .trgrid pre{white-space:pre}
+  .trlab{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--faint);margin-bottom:6px}
+  #trResend{background:var(--accent);color:var(--accent-ink);border:none;border-radius:var(--r-sm);
+    padding:8px 20px;font-weight:600;cursor:pointer;font-size:12px}
+  .trassist{display:flex;gap:8px;margin-top:11px}
+  .trassist input{flex:1;background:var(--surface2);border:1px solid var(--line2);color:var(--txt);
+    border-radius:var(--r-sm);padding:8px 11px;font-size:12px;font-family:var(--mono)}
+  .trassist input:focus{outline:none;border-color:var(--accent)}
+  #trAssistOut{margin-top:9px;white-space:pre-wrap;color:var(--muted);font-size:12px;line-height:1.55;
+    font-family:var(--font)}
   .mode{background:transparent;border:none;color:var(--faint);padding:6px 14px;cursor:pointer;font-size:11.5px;font-weight:500;
     font-family:var(--mono);transition:background .14s,color .14s}
   .mode.on{background:var(--accent);color:var(--accent-ink);font-weight:600}
@@ -576,6 +604,7 @@
         <button class="ghost" id="rescanBtn" title="Rescan this device for installed models"><svg class="ic" viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></button>
         <button class="ghost" id="osintBtn"><svg class="ic" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg> osint graph</button>
         <button class="ghost" id="verifyBtn" title="Deterministically verify a single finding"><svg class="ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg> verify</button>
+        <button class="ghost" id="trafficBtn" title="Traffic - watch the agent's raw HTTP, then take over Repeater-style"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M4 12h10"/><path d="M4 17h7"/><path d="m16 15 4 2-4 2z"/></svg> traffic</button>
         <button class="ghost" id="imapBtn" title="Intel Map - real disclosed bugs by class, ranked by frequency"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg> intel map</button>
         <div id="drop"><svg class="ic" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg> attach a file or screenshot <span class="files"></span></div>
       </div>
@@ -730,6 +759,38 @@
         <span id="vBusy" class="subnote" style="display:none">reproducing the signal…</span>
       </div>
       <div id="vResult" style="margin-top:14px"></div>
+    </div>
+  </div></div>
+
+  <!-- TRAFFIC / REPEATER -->
+  <div id="trov" class="overlay"><div id="trmodal" class="modalbox">
+    <div class="mh"><b>Traffic &amp; Repeater</b>
+      <span style="color:var(--faint);margin-left:10px;font-size:11px">watch the agent's raw HTTP, then take over &mdash; edit &amp; resend yourself</span>
+      <button class="ghost rbtn" id="trRefresh" style="margin-left:auto"><svg class="ic" viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> refresh</button>
+      <button class="ghost rbtn" id="trClear">clear</button>
+      <span class="x" id="trClose" style="margin-left:12px"><svg class="ic" viewBox="0 0 24 24" width="17" height="17"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span></div>
+    <div class="mb">
+      <div class="subnote">Every request the agent actually sends is logged here (live). Click one to load it into the editor, change anything, and <b>Resend</b> &mdash; a direct operator request, not the agent. Scope is still enforced; session secrets are redacted in the log but sent intact on resend.</div>
+      <div class="trlab">HTTP history <span id="trAuto" style="color:var(--faint);text-transform:none;letter-spacing:0;font-size:10px"></span></div>
+      <div class="trhist" id="trHist"><div class="trempty">No traffic yet. Run a task against a target, or paste a raw request below and Resend.</div></div>
+      <div class="trgrid">
+        <div><div class="trlab">Request <span style="color:var(--faint);text-transform:none;letter-spacing:0;font-size:10px">&middot; editable</span></div>
+          <textarea id="trReq" spellcheck="false" placeholder="GET /item?id=5 HTTP/1.1&#10;Host: target.com&#10;Cookie: session=...&#10;&#10;(click a history row, or paste a raw request)"></textarea></div>
+        <div><div class="trlab">Response</div><pre id="trResp" class="subnote" style="color:var(--muted)">&mdash;</pre></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+        <button id="trResend">resend</button>
+        <select class="selctrl" id="trScheme" title="scheme to use when the pasted request has no absolute URL (e.g. a relative path like GET /item?id=5)">
+          <option value="https">https://</option>
+          <option value="http">http://</option>
+        </select>
+        <span id="trBusy" class="subnote" style="display:none">sending…</span>
+      </div>
+      <div class="trassist">
+        <input id="trAsk" placeholder="ask c0mr4de about this request/response (e.g. suggest a payload, explain the response)" />
+        <button class="ghost" id="trAskBtn">ask</button>
+      </div>
+      <div id="trAssistOut"></div>
     </div>
   </div></div>
 
@@ -1512,6 +1573,69 @@ document.getElementById('vRun').onclick=async()=>{
       `</div>`;
   }catch(e){busy.style.display='none';res.innerHTML=`<div class="verdict no"><span class="vlabel">ERROR</span><div class="vdetail">${esc(String(e))}</div></div>`;}
 };
+/* traffic / repeater */
+const trov=document.getElementById('trov');
+let trSel=null, trPoll=null;
+document.getElementById('trafficBtn').onclick=()=>{toggleSide(false);trov.classList.add('on');loadTraffic();startTrPoll();};
+document.getElementById('trClose').onclick=()=>{trov.classList.remove('on');stopTrPoll();};
+trov.onclick=e=>{if(e.target===trov){trov.classList.remove('on');stopTrPoll();}};
+document.getElementById('trRefresh').onclick=loadTraffic;
+document.getElementById('trClear').onclick=async()=>{
+  if(!currentChat)return;
+  await fetch('/traffic/'+encodeURIComponent(currentChat)+'/clear',{method:'POST'});
+  trSel=null; loadTraffic();
+};
+function startTrPoll(){ stopTrPoll(); trPoll=setInterval(()=>{ if(trov.classList.contains('on')&&running) loadTraffic(); },2500); }
+function stopTrPoll(){ if(trPoll){clearInterval(trPoll);trPoll=null;} }
+async function loadTraffic(){
+  const hist=document.getElementById('trHist'), auto=document.getElementById('trAuto');
+  auto.textContent = running ? '· live' : '';
+  if(!currentChat){hist.innerHTML='<div class="trempty">Start or open a chat to see its traffic.</div>';return;}
+  let entries=[];
+  try{ entries=(await fetch('/traffic/'+encodeURIComponent(currentChat)).then(r=>r.json())).entries||[]; }
+  catch(e){ return; }
+  if(!entries.length){hist.innerHTML='<div class="trempty">No traffic yet. Run a task against a target, or paste a raw request below and Resend.</div>';return;}
+  hist.innerHTML=entries.map(e=>
+    `<div class="trrow${trSel===e.id?' sel':''}" data-id="${e.id}">`+
+    `<span class="m">${esc(e.method)}</span><span class="s">${e.status||'-'}</span>`+
+    `<span class="u">${esc(e.url)}</span>`+(e.replay?'<span class="rp">replay</span>':'')+
+    `<span style="color:var(--faint)">${e.resp_bytes}b</span></div>`).join('');
+  hist.querySelectorAll('.trrow').forEach(r=>r.onclick=()=>openTrEntry(+r.dataset.id));
+}
+async function openTrEntry(id){
+  trSel=id;
+  document.querySelectorAll('#trHist .trrow').forEach(r=>r.classList.toggle('sel',+r.dataset.id===id));
+  const e=await fetch('/traffic/'+encodeURIComponent(currentChat)+'/entry/'+id).then(r=>r.json());
+  if(e.error)return;
+  document.getElementById('trReq').value=e.raw_request||'';
+  document.getElementById('trResp').textContent=e.raw_response||'—';
+}
+document.getElementById('trResend').onclick=async()=>{
+  const raw=document.getElementById('trReq').value.trim();
+  if(!raw){toast({title:'Nothing to send',body:'Load a request from history or paste one.'});return;}
+  const busy=document.getElementById('trBusy'), respEl=document.getElementById('trResp');
+  busy.style.display='inline';
+  try{
+    const j=await fetch('/traffic/resend',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({raw_request:raw,base_scheme:document.getElementById('trScheme').value,chat_id:currentChat||''})}).then(r=>r.json());
+    busy.style.display='none';
+    if(j.error){respEl.textContent='ERROR: '+j.error;return;}
+    respEl.textContent=j.raw_response||'(empty)';
+    loadTraffic();
+  }catch(e){busy.style.display='none';respEl.textContent='ERROR: '+String(e);}
+};
+document.getElementById('trAskBtn').onclick=async()=>{
+  const q=document.getElementById('trAsk').value.trim(), out=document.getElementById('trAssistOut');
+  if(!q){return;}
+  out.textContent='thinking…';
+  try{
+    const j=await fetch('/traffic/assist',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({question:q,request_text:document.getElementById('trReq').value,
+        response_text:document.getElementById('trResp').textContent})}).then(r=>r.json());
+    out.textContent=j.error?('ERROR: '+j.error):(j.answer+(j.model?('\n\n— '+j.model):''));
+  }catch(e){out.textContent='ERROR: '+String(e);}
+};
+document.getElementById('trAsk').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();document.getElementById('trAskBtn').click();}});
 document.getElementById('osintBtn').onclick=async()=>{
   const j=await fetch('/osint/latest').then(r=>r.json());
   if(!j.graph){toast({title:'No OSINT graph yet',body:'Run an OSINT task (e.g. "osint the username &lt;handle&gt;"). The agent builds the graph, then view it here.'});return;}

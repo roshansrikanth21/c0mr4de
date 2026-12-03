@@ -63,6 +63,13 @@ def _request(url: str, method: str = "GET", hdrs: dict | None = None, body: str 
         req_hdrs, _ = _scope_auth(cur, dict(hdrs or {}))
         resp = httpx.request(method.upper(), cur, headers=req_hdrs, content=body or None,
                              timeout=20, follow_redirects=False)
+        # Record the raw pair for the operator's Traffic/Repeater view. No-ops when
+        # no chat is active (e.g. a unit test) and can never break the request.
+        try:
+            from c0mr4de.web import traffic
+            traffic.record_exchange(resp)
+        except Exception:  # noqa: BLE001
+            pass
         loc = resp.headers.get("location")
         if not (resp.is_redirect and loc):
             return resp

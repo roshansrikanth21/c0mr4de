@@ -551,6 +551,10 @@ def run(task: str, chat_id: str = "", mode: str = "agent"):
 
     def worker():
         try:
+            # Tag this run thread so every HTTP request the agent makes is recorded
+            # into the Traffic/Repeater log under this chat (see web/traffic.py).
+            from c0mr4de.web import traffic
+            traffic.set_current_chat(chat_id or None)
             if chat_id:
                 chats.append_turn(chat_id, "user", task)
             backend = _load_backend()
@@ -656,6 +660,66 @@ def verify_route(payload: dict = Body(...)):
                 control_request=ctrl, field_name=payload.get("field") or "", value=payload.get("value") or "",
                 victim_marker=payload.get("victim_marker") or "")
     return vd.to_dict()
+
+
+# --- Traffic / Repeater: Burp-style HTTP history + operator-driven resend ---
+
+@app.get("/traffic/{chat_id}")
+def traffic_history(chat_id: str):
+    """HTTP history for a chat: every request/response the agent sent, newest
+    first. The 'live observe' feed - poll this while a run is in flight."""
+    from c0mr4de.web import traffic
+    return {"entries": traffic.history(chat_id)}
+
+
+@app.get("/traffic/{chat_id}/entry/{entry_id}")
+def traffic_entry(chat_id: str, entry_id: int):
+    """Full raw request + raw response for one history entry (the Repeater seed)."""
+    from c0mr4de.web import traffic
+    e = traffic.entry(chat_id, entry_id)
+    return e or {"error": "not found"}
+
+
+@app.post("/traffic/{chat_id}/clear")
+def traffic_clear(chat_id: str):
+    from c0mr4de.web import traffic
+    return {"cleared": traffic.clear(chat_id)}
+
+
+@app.post("/traffic/resend")
+def traffic_resend(raw_request: str = Body(..., embed=True), base_scheme: str = Body("https", embed=True),
+                   chat_id: str = Body("", embed=True)):
+    """Replay an operator-edited raw HTTP request directly (not through the agent),
+    scope-enforced. Returns the raw response - the Repeater's edit-resend loop."""
+    from c0mr4de.web import traffic
+    return traffic.resend(raw_request, base_scheme=base_scheme, chat_id=chat_id or None)
+
+
+@app.post("/traffic/assist")
+def traffic_assist(question: str = Body(..., embed=True), request_text: str = Body("", embed=True),
+                   response_text: str = Body("", embed=True)):
+    """One-shot AI assist for the Repeater: the operator asks a question about the
+    request/response in front of them and gets a single answer. Deliberately NOT the
+    agent loop - a synchronous single model call fits a 'explain this / suggest a
+    payload' Q&A, with no tools and nothing sent on the operator's behalf."""
+    q = (question or "").strip()
+    if not q:
+        return {"error": "ask a question."}
+    ctx = ""
+    if request_text.strip():
+        ctx += f"\n\n--- REQUEST ---\n{request_text[:4000]}"
+    if response_text.strip():
+        ctx += f"\n\n--- RESPONSE ---\n{response_text[:4000]}"
+    sys_prompt = ("You are c0mr4de assisting an operator at a Burp-Repeater-style request editor. "
+                  "Answer the one question about the request/response below: explain a response, or "
+                  "SUGGEST a payload/edit for the operator to try. You are advisory only - you do not "
+                  "send anything; the operator edits and resends themselves. Be concise and concrete.")
+    try:
+        backend = _load_backend()
+        resp = backend.generate(sys_prompt, [{"role": "user", "content": q + ctx}], tools=[])
+        return {"answer": (resp.text or "").strip() or "(no answer)", "model": backend.name}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"assist unavailable: {exc}"}
 
 
 @app.get("/osint/latest")

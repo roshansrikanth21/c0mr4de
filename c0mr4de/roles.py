@@ -42,7 +42,7 @@ ROLES: dict[str, dict] = {
         "label": "Bug bounty",
         "desc": "Web vuln hunting - recon a target, find and execution-confirm web vulns, chain them, PoC, report.",
         "tools": {"http_request", "crawl_site", "crawl", "probe", "test_injection", "test_all_params",
-                  "fuzz_paths", "fuzz_param", "nuclei_scan", "browser_navigate", "browser_storage",
+                  "fuzz_paths", "fuzz_param", "brute_force", "nuclei_scan", "browser_navigate", "browser_storage",
                   "browser_eval", "browser_screenshot", "oob_start", "oob_poll", "decode_jwt", "tamper_jwt",
                   "burp_import", "katana_crawl", "gau_urls", "map_attack_surface", "subfinder",
                   "search_writeups", "fetch_writeup"},
@@ -56,7 +56,7 @@ ROLES: dict[str, dict] = {
         "label": "CTF",
         "desc": "Capture-the-flag - web / crypto / forensics / reversing / pwn; solve the challenge, get the flag.",
         "tools": {"http_request", "crawl_site", "browser_navigate", "browser_eval", "browser_screenshot",
-                  "oob_start", "oob_poll", "decode_jwt", "tamper_jwt", "fuzz_paths", "fuzz_param",
+                  "oob_start", "oob_poll", "decode_jwt", "tamper_jwt", "fuzz_paths", "fuzz_param", "brute_force",
                   "test_injection", "search_writeups", "fetch_writeup"},
         "focus": ("You are a CTF player. The goal is the FLAG, not a report. Move fast, try the standard "
                   "exploitation paths for the challenge category, and recognise flag formats (flag{...}, "
@@ -125,7 +125,7 @@ ROLES: dict[str, dict] = {
         "label": "Red team",
         "desc": "Objective-driven engagement - recon to foothold to lateral / privesc to objective, mapped to ATT&CK.",
         "tools": {"http_request", "crawl_site", "crawl", "probe", "test_injection", "test_all_params",
-                  "fuzz_paths", "fuzz_param", "nuclei_scan", "browser_navigate", "browser_eval", "oob_start",
+                  "fuzz_paths", "fuzz_param", "brute_force", "nuclei_scan", "browser_navigate", "browser_eval", "oob_start",
                   "oob_poll", "decode_jwt", "tamper_jwt", "map_attack_surface", "subfinder", "amass_enum",
                   "naabu_scan", "katana_crawl", "gau_urls", "tlsx_sans", "dnsx_resolve", "shodan_host",
                   "reconftw", "search_writeups", "fetch_writeup"},
