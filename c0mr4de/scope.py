@@ -54,6 +54,51 @@ def check(url: str) -> str:
         return "in"  # no scope set -> nothing blocked
 
 
+# ---- tool-level scope enforcement -----------------------------------------------
+# PASSIVE tools read local/third-party data or do local-only transforms: no attack
+# traffic to a target, no state change. Everything NOT listed here is ACTIVE
+# (fail-safe: a new/unknown tool is gated by default) - this is the one scope check
+# that runs for EVERY call site (the main agent loop, hivemind, and the MCP server
+# for external clients), so a weak model can't just ignore the scope.brief() prompt
+# text and attack an out-of-scope host anyway.
+PASSIVE_TOOLS: set[str] = {
+    "consult_knowledge", "recall_related", "search_writeups", "fetch_writeup",
+    "read_file", "list_workspace", "read_worklog", "worklog", "add_osint_note",
+    "decode_jwt", "make_poc", "cve_lookup", "cve_for_surface", "payloads",
+    "search_exploits", "get_exploit", "bug_class_intel", "top_bug_classes",
+    "whois_lookup", "crt_sh", "urlscan_search", "virustotal_lookup", "abuseipdb_check",
+    "greynoise_check", "otx_indicator", "shodan_host", "google_dork", "username_search",
+    "email_osint", "env_report", "attack_surface_report", "render_osint_graph",
+    "write_report", "import_scan", "burp_import", "ask_operator", "explain_run",
+    "list_recent_sessions", "redteam_tool", "redteam_categories", "verify_finding",
+    "ocr_image",
+}
+# arg keys that carry a target host/URL, checked against scope for active tools
+TARGET_ARG_KEYS = ("url", "target", "base_url", "domain", "host", "ip", "url_with_fuzz", "endpoint")
+
+
+def is_active_tool(name: str) -> bool:
+    return name not in PASSIVE_TOOLS
+
+
+def block_tool_args(tool_name: str, args: dict) -> str | None:
+    """Return a block reason if a PASSIVE_TOOLS-excluded (i.e. active) tool's
+    arguments target an out-of-scope (or, when a scope is set, not-in-scope) host.
+    None = allowed. Passive tools are never checked - they don't send traffic."""
+    if not is_active_tool(tool_name):
+        return None
+    for k in TARGET_ARG_KEYS:
+        v = (args or {}).get(k)
+        if isinstance(v, str) and v.strip():
+            verdict = check(v)
+            if verdict == "out":
+                return f"BLOCKED: '{_host(v)}' is explicitly OUT of scope. Refusing to call {tool_name}."
+            if verdict == "unknown":
+                return (f"BLOCKED (fail-closed): '{_host(v)}' is not in the declared scope. "
+                        f"Add it to scope first - the AI cannot widen scope.")
+    return None
+
+
 def brief() -> str:
     with _lock:
         if not (_scope["in"] or _scope["out"] or _scope["focus"]):

@@ -7,7 +7,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-from c0mr4de import stats
+from c0mr4de import scope, stats
 from c0mr4de.agent.backends import Backend
 from c0mr4de.agent.prompts import SYSTEM_PROMPT
 from c0mr4de.tools.base import ToolRegistry
@@ -123,7 +123,6 @@ class AgentLoop:
         except Exception as exc:  # noqa: BLE001
             knowledge = f"(knowledge base unavailable this run: {exc})"
         knowledge = knowledge[:1400]  # cap so the first turn stays under free-tier TPM limits
-        from c0mr4de import scope
         roe = scope.brief()
         primed_task = (
             (f"{roe}\n\n" if roe else "")
@@ -270,7 +269,8 @@ class AgentLoop:
                     if self.verbose:
                         print(f"  -> calling {call.name}({call.arguments})")
                     self.on_event("tool_call", {"name": call.name, "arguments": call.arguments})
-                    result = tool.run(**call.arguments)
+                    blocked = scope.block_tool_args(call.name, call.arguments)
+                    result = blocked if blocked is not None else tool.run(**call.arguments)
                     # Cap a single tool result so a big dump (e.g. crawl_site's endpoint
                     # list) can't blow the free-tier token/min budget and cause empty replies.
                     if len(result) > 2600:

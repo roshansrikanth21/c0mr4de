@@ -21,44 +21,22 @@ _LOG = _DIR / "_audit.log"
 PENDING_TTL = 600     # a pending request the operator hasn't approved expires after 10 min
 APPROVED_TTL = 300    # once approved, the single-use token is valid for 5 min
 
-# PASSIVE = reads local/third-party data or does local-only transforms: no attack
-# traffic to the target, no state change. Everything NOT listed here is treated as
-# ACTIVE (fail-safe: a new/unknown tool is gated by default).
-PASSIVE: set[str] = {
-    "consult_knowledge", "recall_related", "search_writeups", "fetch_writeup",
-    "read_file", "list_workspace", "read_worklog", "worklog", "add_osint_note",
-    "decode_jwt", "make_poc", "cve_lookup", "cve_for_surface", "payloads",
-    "search_exploits", "get_exploit", "bug_class_intel", "top_bug_classes",
-    "whois_lookup", "crt_sh", "urlscan_search", "virustotal_lookup", "abuseipdb_check",
-    "greynoise_check", "otx_indicator", "shodan_host", "google_dork", "username_search",
-    "email_osint", "env_report", "attack_surface_report", "render_osint_graph",
-    "write_report", "import_scan", "burp_import",
-}
-# arg keys that carry a target host/URL, checked against scope for active tools
-_TARGET_KEYS = ("url", "target", "base_url", "domain", "host", "ip", "url_with_fuzz", "endpoint")
+# PASSIVE/scope-egress logic now lives in c0mr4de.scope (shared with the main agent
+# loop and hivemind, not just this MCP server) - kept as aliases here since
+# server.py and any external caller already use this module's names.
+PASSIVE = scope.PASSIVE_TOOLS
+_TARGET_KEYS = scope.TARGET_ARG_KEYS
 
 
 def is_active(tool: str) -> bool:
-    return tool not in PASSIVE
+    return scope.is_active_tool(tool)
 
 
-# ---- scope egress (fail-closed for active tools) --------------------------------
 def scope_block(args: dict) -> str | None:
     """Return a block reason if any target host in args is out-of-scope (or, when a
-    scope is set, not in-scope). None = allowed."""
-    hosts = []
-    for k in _TARGET_KEYS:
-        v = args.get(k)
-        if isinstance(v, str) and v.strip():
-            hosts.append(v)
-    for h in hosts:
-        verdict = scope.check(h)
-        if verdict == "out":
-            return f"BLOCKED: '{scope._host(h)}' is explicitly OUT of scope. Refusing."
-        if verdict == "unknown":
-            return (f"BLOCKED (fail-closed): '{scope._host(h)}' is not in the operator's scope. "
-                    f"The operator must add it to scope first - the AI cannot widen scope.")
-    return None
+    scope is set, not in-scope). None = allowed. (Checks target-key args regardless
+    of tool name - callers here already know the tool is active.)"""
+    return scope.block_tool_args("__active__", args)
 
 
 # ---- approval store -------------------------------------------------------------

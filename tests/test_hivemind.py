@@ -2,6 +2,7 @@
 hivemind and not a free-for-all: a thread-safe de-duplicated blackboard, phases
 run in sequence while specialists within a phase run (and all complete), and ONLY
 a verifier-CONFIRMED result reaches the `confirmed` bucket that the report uses."""
+import c0mr4de.scope as scope
 import c0mr4de.swarm.orchestrator as orch
 from c0mr4de.swarm.blackboard import Blackboard
 
@@ -74,6 +75,28 @@ def test_deterministic_sweep_confirms_without_a_model(monkeypatch):
     orch.Hivemind(make_backend=lambda: object())._deterministic_sweep(bb, "http://t")
     assert bb.counts()["confirmed"] >= 1
     assert any("db error" in c["text"].lower() for c in bb.confirmed)
+
+
+def test_deterministic_sweep_respects_scope_and_never_calls_the_tool(monkeypatch):
+    """Same gap this session closed for the model-driven path: the deterministic
+    sweep also calls a target host directly (tool.run(url=target)) and must be
+    scope-checked too, not just AI-driven tool calls."""
+    from c0mr4de.tools.base import Tool, ToolRegistry
+
+    calls = []
+    reg = ToolRegistry()
+    reg.register(Tool(name="test_all_params", description="", parameters={"type": "object", "properties": {}},
+                      fn=lambda **k: calls.append(k) or "should never run"))
+    monkeypatch.setattr("c0mr4de.tools.build_default_registry", lambda *a, **k: reg)
+    scope.clear_scope()
+    scope.set_scope(out_of_scope=["evil.test"])
+    try:
+        bb = Blackboard("http://evil.test", "x")
+        orch.Hivemind(make_backend=lambda: object())._deterministic_sweep(bb, "http://evil.test")
+        assert calls == []
+        assert bb.counts()["confirmed"] == 0
+    finally:
+        scope.clear_scope()
 
 
 def test_test_injection_deterministic_signal_counts_as_confirmed(monkeypatch):

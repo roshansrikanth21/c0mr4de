@@ -19,6 +19,7 @@ from pathlib import Path
 
 import yaml
 
+from c0mr4de import scope
 from c0mr4de.agent.backends import build_backend
 from c0mr4de.agent.loop import AgentLoop
 from c0mr4de.swarm.agents import PHASES, RUNTIME_RECON
@@ -171,7 +172,8 @@ class Hivemind:
             self.on_event("phase", {"name": "sweep", "specialists": ["deterministic-sweep"],
                                     "parallel": False, "counts": bb.counts()})
             self.on_event("agent_start", {"agent": "deterministic-sweep", "domain": "code-driven detection"})
-            result = tool.run(url=target)
+            blocked = scope.block_tool_args("test_all_params", {"url": target})
+            result = blocked if blocked is not None else tool.run(url=target)
             self.on_event("tool_result", {"agent": "deterministic-sweep", "name": "test_all_params",
                                           "result": result})
             low = result.lower()
