@@ -475,6 +475,26 @@ def plugin_mode_status(in_scope: str = "", out_scope: str = "", focus: str = "")
     return pluginmode.status(in_scope, out_scope, focus)
 
 
+@app.get("/plugin-mode/approvals")
+def plugin_mode_approvals():
+    """Pending MCP active-action receipts (tool, target, action class, time
+    left) for the Plugin Mode panel - the reviewable detail behind its count."""
+    from c0mr4de import pluginmode
+    return {"approvals": pluginmode.list_approvals()}
+
+
+@app.post("/plugin-mode/approvals/{approval_id}/approve")
+def plugin_mode_approve(approval_id: str):
+    from c0mr4de import pluginmode
+    return pluginmode.approve_request(approval_id)
+
+
+@app.post("/plugin-mode/approvals/{approval_id}/deny")
+def plugin_mode_deny(approval_id: str):
+    from c0mr4de import pluginmode
+    return pluginmode.deny_request(approval_id)
+
+
 @app.post("/plugin-mode/write")
 def plugin_mode_write(target: str = Body(..., embed=True), in_scope: str = Body("", embed=True),
                        out_scope: str = Body("", embed=True), focus: str = Body("", embed=True)):

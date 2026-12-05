@@ -706,6 +706,7 @@
     <div class="mb">
       <div class="pluginintro">c0mr4de already runs an MCP server (<code style="color:var(--muted)">c0mr4de mcp</code>) exposing all its tools - connect any of these clients and it can use c0mr4de's recon, CVE-intel, Intel Map and knowledge base directly, with the same scope + approval gates as everywhere else in c0mr4de.</div>
       <div class="pluginscope" id="pluginScope">loading scope…</div>
+      <div id="pluginApprovals"></div>
       <div id="pluginCards">loading…</div>
     </div>
   </div></div>
@@ -1434,6 +1435,30 @@ async function loadPluginMode(open){
     +(d.pending_approvals?`<span class="psl" style="margin-left:14px">pending</span><span class="psv warn">${d.pending_approvals}</span>`:'');
   const box=document.getElementById('pluginCards'); box.innerHTML='';
   (d.targets||[]).forEach(t=>box.appendChild(pluginCard(t)));
+  loadApprovals();
+}
+async function loadApprovals(){
+  const box=document.getElementById('pluginApprovals');
+  const d=await fetch('/plugin-mode/approvals').then(r=>r.json()).catch(()=>null);
+  const rows=(d&&d.approvals)||[];
+  if(!rows.length){box.innerHTML='';return;}
+  box.innerHTML=`<div class="clbl" style="margin:14px 0 6px">pending receipts - an MCP client asked to run an active tool</div>`
+    +rows.map(r=>`<div class="plugincard" id="appr-${esc(r.id)}">`
+      +`<div class="pgh"><span class="pgdot"></span><span class="pgname">${esc(r.tool)}</span>`
+      +`<span class="pgbadge" style="background:var(--raised);color:var(--muted);border-color:var(--line2)">${esc(r.action_class)}</span></div>`
+      +`<div class="pgblurb">target: ${esc(r.target||'?')} &middot; expires in ${r.expires_in}s</div>`
+      +`<div class="pgrow"></div></div>`).join('');
+  rows.forEach(r=>{
+    const row=document.querySelector(`#appr-${CSS.escape(r.id)} .pgrow`);
+    const mk=(label,cls,action,pastTense)=>{const b=document.createElement('button'); b.className=cls; b.textContent=label;
+      b.onclick=async()=>{b.disabled=true;
+        const j=await fetch(`/plugin-mode/approvals/${encodeURIComponent(r.id)}/${action}`,{method:'POST'}).then(x=>x.json()).catch(()=>({ok:false,message:'request failed'}));
+        toast({title:j.ok?pastTense:'error',body:esc(j.message||'')});
+        loadPluginMode(true);};        // refresh status line (pending count) + cards + receipts together
+      return b;};
+    row.appendChild(mk('approve','ghost pgwrite','approve','approved'));
+    row.appendChild(mk('deny','ghost','deny','denied'));
+  });
 }
 pluginPill.onclick=()=>loadPluginMode(true);
 document.getElementById('pluginClose').onclick=()=>pluginov.classList.remove('on');

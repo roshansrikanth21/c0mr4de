@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -165,6 +166,35 @@ def status(in_scope: str = "", out_scope: str = "", focus: str = "") -> dict:
         "pending_approvals": len(gate.list_pending()),
         "targets": [describe(tid, in_scope, out_scope, focus) for tid in TARGETS],
     }
+
+
+def list_approvals() -> list[dict]:
+    """Full detail for the Plugin Mode panel's pending-approvals list - turns the
+    panel's bare count into an actual reviewable receipt (tool, target, action
+    class, time left), with an id the UI can pass straight to approve/deny."""
+    from c0mr4de.mcp import gate
+
+    now = time.time()
+    out = []
+    for r in gate.list_pending():
+        out.append({
+            "id": r["id"], "tool": r["tool"], "target": r.get("target") or "",
+            "action_class": r.get("action_class", "active_action"),
+            "expires_in": max(0, int(r.get("expires_at", now) - now)),
+        })
+    return out
+
+
+def approve_request(approval_id: str) -> dict:
+    from c0mr4de.mcp import gate
+    ok, msg = gate.approve(approval_id)
+    return {"ok": ok, "message": msg}
+
+
+def deny_request(approval_id: str) -> dict:
+    from c0mr4de.mcp import gate
+    ok, msg = gate.deny(approval_id)
+    return {"ok": ok, "message": msg}
 
 
 def write_config(target_id: str, in_scope: str = "", out_scope: str = "", focus: str = "") -> dict:

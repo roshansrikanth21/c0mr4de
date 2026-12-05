@@ -32,6 +32,27 @@ def is_active(tool: str) -> bool:
     return scope.is_active_tool(tool)
 
 
+# ---- action class: what KIND of active action this is, for a reviewable receipt --
+# A rough grouping, not exhaustive - an unlisted active tool falls back to the
+# generic "active_action" class, same fail-safe spirit as PASSIVE/ACTIVE above.
+_ACTION_CLASSES: dict[str, str] = {
+    "http_request": "network_request", "crawl_site": "network_request", "crawl": "network_request",
+    "probe": "network_request", "map_attack_surface": "network_request", "amass_enum": "network_request",
+    "naabu_scan": "network_request", "subfinder": "network_request", "katana_crawl": "network_request",
+    "gau_urls": "network_request", "tlsx_sans": "network_request", "dnsx_resolve": "network_request",
+    "nuclei_scan": "network_request", "reconftw": "network_request",
+    "test_injection": "exploit_attempt", "test_all_params": "exploit_attempt",
+    "fuzz_paths": "exploit_attempt", "fuzz_param": "exploit_attempt", "brute_force": "exploit_attempt",
+    "tamper_jwt": "exploit_attempt", "oob_start": "exploit_attempt", "oob_poll": "exploit_attempt",
+    "browser_navigate": "browser_action", "browser_eval": "browser_action",
+    "browser_storage": "browser_action", "browser_screenshot": "browser_action",
+}
+
+
+def action_class(tool: str) -> str:
+    return _ACTION_CLASSES.get(tool, "active_action")
+
+
 def scope_block(args: dict) -> str | None:
     """Return a block reason if any target host in args is out-of-scope (or, when a
     scope is set, not in-scope). None = allowed. (Checks target-key args regardless
@@ -65,13 +86,18 @@ def _audit(line: str) -> None:
 
 
 def request(tool: str, args: dict) -> str:
-    """Create a pending approval for an active tool call; returns its id."""
+    """Create a pending approval - a reviewable receipt (tool, target, action
+    class, expiry), not just an opaque id - for an active tool call. Returns
+    its id."""
     _ensure()
-    aid = _args_hash(tool, args) + format(int(time.time()) % 100000, "05d")
+    now = time.time()
+    aid = _args_hash(tool, args) + format(int(now) % 100000, "05d")
+    target = next((args.get(k) for k in _TARGET_KEYS if args.get(k)), "")
     _rec_path(aid).write_text(json.dumps({
         "id": aid, "tool": tool, "args_hash": _args_hash(tool, args),
         "args_preview": {k: args.get(k) for k in _TARGET_KEYS if args.get(k)},
-        "status": "pending", "created": time.time()}), encoding="utf-8")
+        "action_class": action_class(tool), "target": target,
+        "status": "pending", "created": now, "expires_at": now + PENDING_TTL}), encoding="utf-8")
     _audit(f"REQUEST {aid} {tool} {_rec_path(aid).name}")
     return aid
 
@@ -90,6 +116,22 @@ def approve(approval_id: str) -> tuple[bool, str]:
     p.write_text(json.dumps(rec), encoding="utf-8")
     _audit(f"APPROVE {approval_id} {rec['tool']}")
     return True, f"approved {rec['tool']} ({approval_id}); valid {APPROVED_TTL}s, single use"
+
+
+def deny(approval_id: str) -> tuple[bool, str]:
+    """Operator explicitly rejects a pending receipt (the UI's 'Deny' button) -
+    distinct from just letting it expire, so the audit log shows a decision."""
+    p = _rec_path(approval_id)
+    if not p.exists():
+        return False, f"no pending approval '{approval_id}'"
+    rec = json.loads(p.read_text(encoding="utf-8"))
+    if rec["status"] in ("used", "denied"):
+        return False, f"approval '{approval_id}' already {rec['status']}"
+    rec["status"] = "denied"
+    rec["denied_at"] = time.time()
+    p.write_text(json.dumps(rec), encoding="utf-8")
+    _audit(f"DENY {approval_id} {rec['tool']}")
+    return True, f"denied {rec['tool']} ({approval_id})"
 
 
 def consume(approval_id: str, tool: str, args: dict) -> tuple[bool, str]:

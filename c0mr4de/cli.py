@@ -108,6 +108,8 @@ def main() -> None:
     mcp_p.add_argument("--auth-header", default="")
     appr_p = sub.add_parser("mcp-approve", help="Approve a pending active-action request from the MCP server")
     appr_p.add_argument("id", type=str, help="approval id the server returned")
+    deny_p = sub.add_parser("mcp-deny", help="Deny a pending active-action request from the MCP server")
+    deny_p.add_argument("id", type=str, help="approval id the server returned")
     arm_p = sub.add_parser("mcp-arm", help="Allow in-scope active actions without per-action approval for N minutes")
     arm_p.add_argument("minutes", type=float, nargs="?", default=30)
     sub.add_parser("mcp-disarm", help="Turn off the armed window (back to per-action approval)")
@@ -139,22 +141,28 @@ def main() -> None:
         run()
         return
 
-    if args.command in ("mcp-approve", "mcp-arm", "mcp-disarm", "mcp-approvals"):
+    if args.command in ("mcp-approve", "mcp-deny", "mcp-arm", "mcp-disarm", "mcp-approvals"):
         from c0mr4de.mcp import gate
         if args.command == "mcp-approve":
             ok, msg = gate.approve(args.id)
             print(("[approved] " if ok else "[error] ") + msg)
+        elif args.command == "mcp-deny":
+            ok, msg = gate.deny(args.id)
+            print(("[denied] " if ok else "[error] ") + msg)
         elif args.command == "mcp-arm":
             print("[armed] " + gate.arm(args.minutes))
         elif args.command == "mcp-disarm":
             gate.disarm()
             print("[disarmed] back to per-action approval")
         else:  # mcp-approvals
+            import time as _time
             pend = gate.list_pending()
             if not pend:
                 print("no pending approvals")
             for r in pend:
-                print(f"  {r['id']}  {r['tool']}  {r.get('args_preview', {})}")
+                left = max(0, int(r.get("expires_at", _time.time()) - _time.time()))
+                print(f"  {r['id']}  [{r.get('action_class', 'active_action')}]  {r['tool']}"
+                     f"  target={r.get('target') or '?'}  expires in {left}s")
         return
 
     if args.command == "swarm":

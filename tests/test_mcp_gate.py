@@ -2,7 +2,16 @@
 offensive toolset over MCP, so these assert: passive tools pass freely, active tools
 are scope-fail-closed, out-of-scope is always refused, approvals are single-use and
 must match the exact call, and an armed window allows in-scope actions but never
-out-of-scope ones."""
+out-of-scope ones.
+
+Also covers this session's receipt upgrade: a pending approval used to be just an
+opaque args-hash id - now it carries tool/target/action_class/expiry so an operator
+reviewing it (CLI `mcp-approvals` or the Plugin Mode panel) sees WHAT it is and
+WHERE it's going, not just a hash. Those tests use an isolated tmp_path workspace
+(monkeypatched _DIR/_ARMED/_LOG) instead of the real one the guard()-level tests
+below use via _reset(), so the two styles don't interfere with each other."""
+import json
+
 import c0mr4de.mcp.gate as g
 from c0mr4de import scope
 
@@ -94,3 +103,74 @@ def test_disarm_restores_per_action_approval():
     ok, _ = g.guard("test_injection", {"url": "http://target.com/x"}, None)
     assert not ok   # back to requiring approval
     _reset()
+
+
+# ---- receipt upgrade: tool/target/action_class/expiry, plus deny() ---------------
+
+def _isolate(monkeypatch, tmp_path):
+    monkeypatch.setattr(g, "_DIR", tmp_path)
+    monkeypatch.setattr(g, "_ARMED", tmp_path / "_armed.json")
+    monkeypatch.setattr(g, "_LOG", tmp_path / "_audit.log")
+
+
+def test_action_class_known_tools_and_fallback():
+    assert g.action_class("http_request") == "network_request"
+    assert g.action_class("test_injection") == "exploit_attempt"
+    assert g.action_class("browser_navigate") == "browser_action"
+    assert g.action_class("some_brand_new_tool_nobody_classified") == "active_action"
+
+
+def test_request_creates_a_full_receipt_not_just_a_hash(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    aid = g.request("http_request", {"url": "http://target.test/x"})
+    rec = json.loads((tmp_path / f"{aid}.json").read_text(encoding="utf-8"))
+    assert rec["tool"] == "http_request"
+    assert rec["target"] == "http://target.test/x"
+    assert rec["action_class"] == "network_request"
+    assert rec["status"] == "pending"
+    assert rec["expires_at"] > rec["created"]
+
+
+def test_deny_marks_denied_and_removes_it_from_pending(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    aid = g.request("http_request", {"url": "http://target.test/x"})
+    assert any(r["id"] == aid for r in g.list_pending())
+    ok, msg = g.deny(aid)
+    assert ok and "denied" in msg.lower()
+    assert not any(r["id"] == aid for r in g.list_pending())
+
+
+def test_deny_unknown_id_fails_cleanly(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    ok, msg = g.deny("not-a-real-id")
+    assert not ok and "no pending approval" in msg
+
+
+def test_deny_twice_fails_the_second_time(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    aid = g.request("http_request", {"url": "http://target.test/x"})
+    g.deny(aid)
+    ok, msg = g.deny(aid)
+    assert not ok and "already denied" in msg
+
+
+def test_a_denied_receipt_cannot_be_consumed(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    args = {"url": "http://target.test/x"}
+    aid = g.request("http_request", args)
+    g.deny(aid)
+    ok, msg = g.consume(aid, "http_request", args)
+    assert not ok and "denied" in msg
+
+
+def test_approve_then_consume_still_works_after_the_receipt_upgrade(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    args = {"url": "http://target.test/x"}
+    aid = g.request("http_request", args)
+    ok, _ = g.approve(aid)
+    assert ok
+    ok, msg = g.consume(aid, "http_request", args)
+    assert ok, msg
+    # single-use: a second consume of the same id fails
+    ok2, msg2 = g.consume(aid, "http_request", args)
+    assert not ok2 and "already used" in msg2

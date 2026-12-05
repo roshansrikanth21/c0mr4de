@@ -117,3 +117,37 @@ def test_status_shape():
     s = P.status()
     assert "mcp_sdk_installed" in s and "tool_count" in s and s["tool_count"] > 0
     assert len(s["targets"]) == len(P.TARGETS)
+
+
+def test_list_approvals_surfaces_a_pending_receipt(monkeypatch, tmp_path):
+    from c0mr4de.mcp import gate
+
+    monkeypatch.setattr(gate, "_DIR", tmp_path)
+    monkeypatch.setattr(gate, "_ARMED", tmp_path / "_armed.json")
+    monkeypatch.setattr(gate, "_LOG", tmp_path / "_audit.log")
+    aid = gate.request("http_request", {"url": "http://target.test/x"})
+
+    rows = P.list_approvals()
+    assert len(rows) == 1
+    assert rows[0]["id"] == aid
+    assert rows[0]["tool"] == "http_request"
+    assert rows[0]["target"] == "http://target.test/x"
+    assert rows[0]["action_class"] == "network_request"
+    assert rows[0]["expires_in"] >= 0
+
+
+def test_approve_and_deny_request_round_trip(monkeypatch, tmp_path):
+    from c0mr4de.mcp import gate
+
+    monkeypatch.setattr(gate, "_DIR", tmp_path)
+    monkeypatch.setattr(gate, "_ARMED", tmp_path / "_armed.json")
+    monkeypatch.setattr(gate, "_LOG", tmp_path / "_audit.log")
+    aid = gate.request("http_request", {"url": "http://target.test/x"})
+
+    denied = P.deny_request(aid)
+    assert denied["ok"] is True
+    assert P.list_approvals() == []            # denied drops out of pending
+
+    aid2 = gate.request("http_request", {"url": "http://target.test/y"})
+    approved = P.approve_request(aid2)
+    assert approved["ok"] is True
