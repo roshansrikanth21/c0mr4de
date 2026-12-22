@@ -1,0 +1,34 @@
+{
+  "apps": 15,
+  "k": 3,
+  "baseline": {
+    "tag": "v3base",
+    "title": "Baseline: Claude on its own",
+    "what": "Claude with a normal command line, no c0mr4de and none of your personal instructions. This is the score every feature has to beat."
+  },
+  "experiments": [
+    {
+      "tag": "ab3",
+      "pairs": true,
+      "versus": "for two separate Claudes",
+      "title": "Second Claude",
+      "what": "A second Claude reads the first one's report and looks where the first one didn't.",
+      "why": "It has to beat two Claudes that work separately, because that costs about the same."
+    },
+    {
+      "tag": "ab2",
+      "title": "Account containers (older setup)",
+      "what": "Claude can stay logged in as several people at once, send the same request as each of them, and fire requests at the same moment.",
+      "why": "On its own, Claude made a second account in only 17 of 45 earlier runs.",
+      "stopped": 1,
+      "baseline": "v2base"
+    },
+    {
+      "tag": "ab1",
+      "baseline": "v1base",
+      "title": "Coverage tracker (older setup)",
+      "what": "Claude keeps a checklist of what it has tested, and can't stop while items are still open.",
+      "why": "Tested on the older setup, which wrongly blocked about 1 in 5 commands both with and without the tracker."
+    }
+  ]
+}

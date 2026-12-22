@@ -1,0 +1,114 @@
+"""Scope / rules of engagement. The operator declares what's in and out of
+scope and the focus for an engagement; c0mr4de injects it into the agent's
+context and hard-refuses requests to explicitly out-of-scope hosts. This is
+the bug-bounty 'rules of engagement' - keeps the agent inside the authorized
+boundary and pointed at the vuln classes you care about."""
+from __future__ import annotations
+
+import threading
+from urllib.parse import urlparse
+
+_lock = threading.Lock()
+_scope = {"in": [], "out": [], "focus": ""}
+
+
+def _host(url_or_host: str) -> str:
+    h = (url_or_host or "").strip().lower()
+    if "://" in h:
+        h = urlparse(h).netloc
+    return h.split("/")[0].split(":")[0]
+
+
+def set_scope(in_scope: list[str] | None = None, out_of_scope: list[str] | None = None, focus: str = "") -> str:
+    with _lock:
+        if in_scope is not None:
+            _scope["in"] = [_host(x) for x in in_scope if x.strip()]
+        if out_of_scope is not None:
+            _scope["out"] = [_host(x) for x in out_of_scope if x.strip()]
+        if focus:
+            _scope["focus"] = focus.strip()
+    return brief()
+
+
+def clear_scope() -> None:
+    with _lock:
+        _scope.update({"in": [], "out": [], "focus": ""})
+
+
+def _matches(host: str, patterns: list[str]) -> bool:
+    return any(host == p or host.endswith("." + p) for p in patterns)
+
+
+def check(url: str) -> str:
+    """'out' (explicitly out of scope - block), 'in' (allowed), or 'unknown'."""
+    host = _host(url)
+    if not host:
+        return "unknown"
+    with _lock:
+        if _matches(host, _scope["out"]):
+            return "out"
+        if _scope["in"] and _matches(host, _scope["in"]):
+            return "in"
+        if _scope["in"]:
+            return "unknown"  # scope defined but host not listed
+        return "in"  # no scope set -> nothing blocked
+
+
+# ---- tool-level scope enforcement -----------------------------------------------
+# PASSIVE tools read local/third-party data or do local-only transforms: no attack
+# traffic to a target, no state change. Everything NOT listed here is ACTIVE
+# (fail-safe: a new/unknown tool is gated by default) - this is the one scope check
+# that runs for EVERY call site (the main agent loop, hivemind, and the MCP server
+# for external clients), so a weak model can't just ignore the scope.brief() prompt
+# text and attack an out-of-scope host anyway.
+PASSIVE_TOOLS: set[str] = {
+    "consult_knowledge", "recall_related", "search_writeups", "fetch_writeup",
+    "read_file", "list_workspace", "read_worklog", "worklog", "add_osint_note",
+    "decode_jwt", "make_poc", "cve_lookup", "cve_for_surface", "payloads",
+    "search_exploits", "get_exploit", "bug_class_intel", "top_bug_classes",
+    "whois_lookup", "crt_sh", "urlscan_search", "virustotal_lookup", "abuseipdb_check",
+    "greynoise_check", "otx_indicator", "shodan_host", "google_dork", "username_search",
+    "email_osint", "env_report", "attack_surface_report", "render_osint_graph",
+    "write_report", "import_scan", "burp_import", "ask_operator", "explain_run",
+    "list_recent_sessions", "redteam_tool", "redteam_categories", "verify_finding",
+    "ocr_image",
+}
+# arg keys that carry a target host/URL, checked against scope for active tools
+TARGET_ARG_KEYS = ("url", "target", "base_url", "domain", "host", "ip", "url_with_fuzz", "endpoint")
+
+
+def is_active_tool(name: str) -> bool:
+    return name not in PASSIVE_TOOLS
+
+
+def block_tool_args(tool_name: str, args: dict) -> str | None:
+    """Return a block reason if a PASSIVE_TOOLS-excluded (i.e. active) tool's
+    arguments target an out-of-scope (or, when a scope is set, not-in-scope) host.
+    None = allowed. Passive tools are never checked - they don't send traffic."""
+    if not is_active_tool(tool_name):
+        return None
+    for k in TARGET_ARG_KEYS:
+        v = (args or {}).get(k)
+        if isinstance(v, str) and v.strip():
+            verdict = check(v)
+            if verdict == "out":
+                return f"BLOCKED: '{_host(v)}' is explicitly OUT of scope. Refusing to call {tool_name}."
+            if verdict == "unknown":
+                return (f"BLOCKED (fail-closed): '{_host(v)}' is not in the declared scope. "
+                        f"Add it to scope first - the AI cannot widen scope.")
+    return None
+
+
+def brief() -> str:
+    with _lock:
+        if not (_scope["in"] or _scope["out"] or _scope["focus"]):
+            return ""
+        lines = ["RULES OF ENGAGEMENT:"]
+        if _scope["in"]:
+            lines.append(f"  IN SCOPE (only test these): {', '.join(_scope['in'])}")
+        if _scope["out"]:
+            lines.append(f"  OUT OF SCOPE (never touch): {', '.join(_scope['out'])}")
+        if _scope["focus"]:
+            lines.append(f"  FOCUS: {_scope['focus']}")
+        lines.append("  Stay strictly inside scope. Do not test hosts not listed as in-scope.")
+        return "\n".join(lines)

@@ -1,0 +1,155 @@
+# Copy this to config.yaml and fill in your choice. config.yaml is
+# gitignored so your API keys never get committed.
+
+# --- Switching models from the UI ---
+# The web UI's model dropdown AUTO-DISCOVERS the models actually installed on
+# the machine it runs on - every Ollama model you've pulled, plus any local
+# OpenAI-compatible server it finds (LM Studio, llama.cpp, vLLM, Jan, Colibri).
+# You do not need to list anything here for discovery to work. Hit the rescan
+# button after pulling a new model. The choice is remembered in
+# config/runtime.json and applies on the next run (no restart).
+#
+# `models:` below is OPTIONAL - use it only to pin a named preset (e.g. a remote
+# endpoint, or one carrying an api_key) so it always shows alongside discovered
+# ones. `active_model:` picks the default preset when nothing else is selected;
+# if unset, c0mr4de falls back to the single `backend:` block.
+#
+# `local_endpoints:` adds extra OpenAI-compatible URLs to the discovery scan,
+# e.g. a local server on a non-standard port:
+# local_endpoints:
+#   - http://localhost:9000/v1
+#
+# active_model: local-120b
+#
+# `heavy_model: auto` (recommended) auto-builds the HIVEMIND's backend as a rotating
+# chain from every provider you connect in the web UI's "keys" panel (fastest first:
+# Groq -> Cerebras -> Gemini -> ... -> your local model as the never-stops floor).
+# Connect a provider and it joins automatically; no manual chain to maintain.
+#
+# `heavy_model:` can also name a preset the HIVEMIND uses instead of active_model
+# - the capable brain reserved for heavy engagements, while light single-agent work
+# stays on active_model. Point it at a rotating chain so it never fully stops:
+# heavy_model: heavy-chain
+#   heavy-chain:
+#     type: rotating
+#     chain:
+#       - type: openai_compatible          # capable hosted brain first - OpenCode Zen's
+#         model: deepseek-v4.1-flash-free   # free DeepSeek (confirmed live+working 2026-12-14)
+#         base_url: https://opencode.ai/zen/v1
+#         api_key: ...                     # free key at opencode.ai/zen (OPENCODE_API_KEY)
+#       - type: ollama                     # local fallback when the hosted brain runs out
+#         model: qwen2.5-coder:7b
+#         host: http://localhost:11434
+#   # NVIDIA NIM note (2026-12-14): `deepseek-ai/deepseek-v4.1-flash` reached end of
+#   # life 2026-11-16 (HTTP 410) - don't use it. NIM's own /v1/models also lists
+#   # `z-ai/glm-5.3-flash`, but live testing against a real account got a 60s+ hang
+#   # with no response, so don't treat it as working until proven otherwise either.
+# models:
+#   local-120b:
+#     type: openai_compatible
+#     model: gpt-oss-120b
+#     base_url: http://localhost:8080/v1   # your Colibri / llama.cpp / vLLM endpoint
+#     api_key: local
+#   qwen-coder-32b:
+#     type: ollama
+#     model: qwen2.5-coder:32b
+#     host: http://localhost:11434
+#   cloud-claude:
+#     type: anthropic
+#     model: claude-sonnet-5
+#     # api_key via ANTHROPIC_API_KEY env var
+#
+#   # --- Hosted "fast + good knowledge base" models (GLM, DeepSeek, ...) ---
+#   # All OpenAI-compatible, so they slot straight into type: openai_compatible, and
+#   # a hosted API gives the hivemind REAL parallelism (a single local model
+#   # serializes). Free tiers change constantly - verify limits in your account.
+#   #
+#   # OpenCode Zen - if you already use OpenCode, its models are reachable from HERE
+#   # with the SAME key (it's OpenAI-compatible). Get the key at opencode.ai/auth.
+#   opencode-zen:
+#     type: openai_compatible
+#     model: deepseek-v4.1-flash-free   # or whatever /zen/v1/models lists for your key
+#     base_url: https://opencode.ai/zen/v1
+#     api_key: ...                      # your OpenCode Zen key (OPENCODE_API_KEY)
+#   #
+#   # NVIDIA NIM - was a good genuinely-free fit, but as of 2026-12-14 this account's
+#   # key gets HTTP 410 (end of life 2026-11-16) on DeepSeek V4.1 Flash, and NIM's
+#   # other listed free-ish model (z-ai/glm-5.3-flash) hangs 60s+ with no response on
+#   # real inference. /v1/models listing a model doesn't mean it actually answers -
+#   # verify with a real chat-completions call before relying on it. OpenCode Zen
+#   # above is the one that's actually confirmed working right now.
+#   nvidia-nim:
+#     type: openai_compatible
+#     model: z-ai/glm-5.3-flash         # or whatever your account's /v1/models shows live
+#     base_url: https://integrate.api.nvidia.com/v1
+#     api_key: ...
+#   #
+#   # Z.ai GLM Flash - GLM-4.7-Flash / 4.5-Flash free (non-commercial), rate-limited.
+#   glm-flash:
+#     type: openai_compatible
+#     model: glm-4.7-flash
+#     base_url: https://api.z.ai/api/paas/v4
+#     api_key: ...
+#   #
+#   # DeepSeek official - cheap, strong, not free; OpenAI-compatible.
+#   deepseek:
+#     type: openai_compatible
+#     model: deepseek-chat
+#     base_url: https://api.deepseek.com
+#     api_key: ...
+#   #
+#   # Abliterated (uncensored) HOSTED option - e.g. Featherless hosts
+#   # Huihui-Qwen abliterated models behind an OpenAI-compatible API (flat rate).
+#   # Use this ONLY for an uncensored Q&A/"ask" slot - abliteration degrades tool-
+#   # calling, and authorized pentest work does not need it. Check the provider's
+#   # privacy/ToS before sending target data.
+#   abliterated-ask:
+#     type: openai_compatible
+#     model: huihui-ai/Huihui-Qwen3.5-27B-abliterated
+#     base_url: https://api.featherless.ai/v1
+#     api_key: ...
+
+backend:
+  # --- Option 1: free, local, unlimited tokens, slower/weaker reasoning ---
+  type: ollama
+  model: qwen2.5-coder:7b
+  host: http://localhost:11434
+
+  # --- Option 2: Claude, best reasoning/tool-use, costs per token ---
+  # type: anthropic
+  # model: claude-sonnet-5
+  # api_key: sk-ant-...          # or set ANTHROPIC_API_KEY env var and omit this
+
+  # --- Option 3: hosted open-weight model (DeepSeek-R1, Kimi K2, Qwen3-235B, ...) ---
+  # cheaper than Anthropic per token, smaller reasoning gap than local 7B.
+  # type: openai_compatible
+  # model: deepseek-ai/DeepSeek-R1
+  # base_url: https://api.deepinfra.com/v1/openai   # or Together/Fireworks/OpenRouter/Groq
+  # api_key: ...
+
+  # --- Option 4: FREE rotating hybrid (recommended for free + capable + never-stops) ---
+  # Tries each member in round-robin; on rate-limit it advances to the next
+  # provider, on error it fails forward. Free capable APIs first, local 7B last
+  # as a never-fully-stops fallback. Get one free key per provider (you create
+  # the accounts): Groq -> console.groq.com, Gemini -> aistudio.google.com.
+  # Keep every member OpenAI-compatible (do NOT put the anthropic type in here).
+  # Verify current free models/limits when you set it up - they change.
+  #
+  # NOTE on free limits: Groq free = 8000 tokens/MINUTE and ~200k tokens/DAY.
+  # Long autonomous runs exhaust the daily cap. That's why a SECOND free cloud
+  # provider (Gemini) matters - the chain fails Groq->Gemini before dropping to
+  # the slow local model. The rotating backend now correctly does that failover.
+  #
+  # type: rotating
+  # chain:
+  #   - type: openai_compatible
+  #     model: openai/gpt-oss-120b            # verified free+capable on Groq (120B)
+  #     base_url: https://api.groq.com/openai/v1
+  #     api_key: gsk_...                       # free Groq key
+  #   - type: openai_compatible
+  #     model: gemini-2.5-flash
+  #     base_url: https://generativelanguage.googleapis.com/v1beta/openai
+  #     api_key: ...                            # free Google AI Studio key - add this to survive Groq's daily cap
+  #   - type: ollama                            # last resort - never fully stops
+  #     model: qwen2.5-coder:7b
+  #     host: http://localhost:11434

@@ -1,0 +1,4 @@
+{"name":"c0mr4de","short_name":"c0mr4de","start_url":"/","display":"standalone",
+ "background_color":"#16130f","theme_color":"#16130f",
+ "icons":[{"src":"/static/favicon.svg","sizes":"any","type":"image/svg+xml"},
+          {"src":"/static/icon-256.png","sizes":"256x256","type":"image/png"}]}

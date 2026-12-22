@@ -1,0 +1,38 @@
+# Example program list for the continuous scheduler (c0mr4de/scheduler.py).
+#
+# Copy this file to config/programs.yaml (gitignored, like config/config.yaml) and
+# fill in REAL programs only after reading that program's own current policy page
+# yourself. Nothing in this repo pre-populates a real bug-bounty program name -
+# naming one from memory without checking its live, current scope and automation
+# rules would be irresponsible given how often platform policy changes (see
+# docs/DEPLOY-cloud-2026-12-13.md for the live-curation step).
+#
+# Every run is gated by c0mr4de's existing scope-gate (c0mr4de/scope.py): the
+# scheduler sets in_scope/out_of_scope directly from each program entry before
+# running, so nothing outside a program's own in_scope list is ever touched.
+#
+# Findings are NEVER auto-submitted anywhere. Every confirmed finding from a
+# scheduled run is written to workspace/report-*.md and registered in the review
+# queue (c0mr4de/reviewqueue.py) as "pending" - a human reviews and, if it holds up,
+# submits it on the platform by hand.
+
+programs:
+  - name: "example-local-juiceshop"   # safe local dry-run target - NOT a real program
+    platform: "local"
+    program_url: ""
+    in_scope:
+      - "http://localhost:3000"
+    out_of_scope: []
+    min_hours_between_runs: 24
+    enabled: false                   # flip to true only after a manual dry run
+                                      # (see Phase B verification in the plan doc)
+
+  # - name: "some-real-vdp-program"
+  #   platform: "hackerone"           # or "bugcrowd", etc - informational only
+  #   program_url: "https://hackerone.com/<handle>"
+  #   in_scope:
+  #     - "https://app.example.com"
+  #   out_of_scope:
+  #     - "https://app.example.com/admin"
+  #   min_hours_between_runs: 48
+  #   enabled: false

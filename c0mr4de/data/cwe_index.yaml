@@ -1,0 +1,153 @@
+# c0mr4de CWE spine: the single source of truth that tags playbooks, verifier
+# claims and hivemind specialists with the CWE IDs they cover.
+#
+# CWE names and mapping usage are copied from the MITRE CWE List.
+# Copyright (c) 2006-2026, The MITRE Corporation. CWE, CWSS, CWRAF, and the CWE
+# logo are trademarks of The MITRE Corporation. Used under the CWE Terms of Use:
+# https://cwe.mitre.org/about/termsofuse.html
+#
+# Rules (enforced by c0mr4de.cwe.validate() and tests/test_cwe.py):
+#   - every .md under playbooks/ has an entry; claims == verifier.CLAIMS;
+#     specialists == names in hivemind.agents.PHASES
+#   - every tagged ID is defined under `cwes:`; PROHIBITED IDs may not be tagged;
+#     DISCOURAGED IDs are allowed but flagged in the coverage report
+#   - an empty list needs `kind: methodology` (playbooks) or `kind: support` (specialists)
+# After editing, regenerate the report:  py -m c0mr4de.cwe --out docs/CWE-COVERAGE.md
+
+version: 1
+
+source:
+  checked: "2026-12-17"
+  edition: "CWE List 5.1 (2026-12-16); CWE-613 deprecated in 5.0"
+  url: "https://cwe.mitre.org/"
+
+reference_list:
+  name: top25_2025
+  title: "2025 CWE Top 25 Most Dangerous Software Weaknesses"
+  url: "https://cwe.mitre.org/top25/archive/2025/2025_top25_list.html"
+  ids: [CWE-79, CWE-89, CWE-352, CWE-862, CWE-787, CWE-22, CWE-416, CWE-125, CWE-78, CWE-94,
+        CWE-120, CWE-434, CWE-476, CWE-121, CWE-502, CWE-122, CWE-863, CWE-20, CWE-284, CWE-200,
+        CWE-306, CWE-918, CWE-77, CWE-639, CWE-770]
+
+# id -> MITRE name and "Vulnerability Mapping" usage
+# usage: ALLOWED | ALLOWED-WITH-REVIEW | DISCOURAGED | PROHIBITED
+cwes:
+  CWE-20:   {name: "Improper Input Validation", usage: DISCOURAGED}
+  CWE-22:   {name: "Improper Limitation of a Pathname to a Restricted Directory", usage: ALLOWED-WITH-REVIEW}
+  CWE-77:   {name: "Improper Neutralization of Special Elements used in a Command", usage: ALLOWED-WITH-REVIEW}
+  CWE-78:   {name: "Improper Neutralization of Special Elements used in an OS Command", usage: ALLOWED}
+  CWE-79:   {name: "Improper Neutralization of Input During Web Page Generation", usage: ALLOWED}
+  CWE-89:   {name: "Improper Neutralization of Special Elements used in an SQL Command", usage: ALLOWED}
+  CWE-90:   {name: "Improper Neutralization of Special Elements used in an LDAP Query", usage: ALLOWED}
+  CWE-94:   {name: "Improper Control of Generation of Code", usage: ALLOWED-WITH-REVIEW}
+  CWE-98:   {name: "Improper Control of Filename for Include/Require Statement in PHP Program", usage: ALLOWED}
+  CWE-120:  {name: "Buffer Copy without Checking Size of Input", usage: ALLOWED-WITH-REVIEW}
+  CWE-121:  {name: "Stack-based Buffer Overflow", usage: ALLOWED}
+  CWE-122:  {name: "Heap-based Buffer Overflow", usage: ALLOWED}
+  CWE-125:  {name: "Out-of-bounds Read", usage: ALLOWED}
+  CWE-134:  {name: "Use of Externally-Controlled Format String", usage: ALLOWED}
+  CWE-200:  {name: "Exposure of Sensitive Information to an Unauthorized Actor", usage: DISCOURAGED}
+  CWE-204:  {name: "Observable Response Discrepancy", usage: ALLOWED}
+  CWE-269:  {name: "Improper Privilege Management", usage: DISCOURAGED}
+  CWE-284:  {name: "Improper Access Control", usage: DISCOURAGED}
+  CWE-287:  {name: "Improper Authentication", usage: DISCOURAGED}
+  CWE-306:  {name: "Missing Authentication for Critical Functionality", usage: ALLOWED}
+  CWE-327:  {name: "Use of a Broken or Risky Cryptographic Algorithm", usage: ALLOWED-WITH-REVIEW}
+  CWE-330:  {name: "Use of Insufficiently Random Values", usage: DISCOURAGED}
+  CWE-347:  {name: "Improper Verification of Cryptographic Signature", usage: ALLOWED}
+  CWE-352:  {name: "Cross-Site Request Forgery", usage: ALLOWED}
+  CWE-362:  {name: "Concurrent Execution using Shared Resource with Improper Synchronization", usage: ALLOWED-WITH-REVIEW}
+  CWE-367:  {name: "Time-of-check Time-of-use (TOCTOU) Race Condition", usage: ALLOWED}
+  CWE-384:  {name: "Session Fixation", usage: ALLOWED}
+  CWE-416:  {name: "Use After Free", usage: ALLOWED}
+  CWE-434:  {name: "Unrestricted Upload of File with Dangerous Type", usage: ALLOWED}
+  CWE-472:  {name: "External Control of Assumed-Immutable Web Parameter", usage: ALLOWED}
+  CWE-476:  {name: "NULL Pointer Dereference", usage: ALLOWED}
+  CWE-502:  {name: "Deserialization of Untrusted Data", usage: ALLOWED}
+  CWE-522:  {name: "Insufficiently Protected Credentials", usage: ALLOWED-WITH-REVIEW}
+  CWE-113:  {name: "Improper Neutralization of CRLF Sequences in HTTP Headers ('HTTP Request/Response Splitting')", usage: ALLOWED}
+  CWE-601:  {name: "URL Redirection to Untrusted Site", usage: ALLOWED}
+  CWE-602:  {name: "Client-Side Enforcement of Server-Side Security", usage: ALLOWED-WITH-REVIEW}
+  CWE-611:  {name: "Improper Restriction of XML External Entity Reference", usage: ALLOWED}
+  CWE-613:  {name: "DEPRECATED: Insufficient Session Expiration", usage: PROHIBITED}   # MITRE suggests CWE-1462/1463/1464; playbook prose now cites 1464. Kept as the PROHIBITED test fixture
+  CWE-639:  {name: "Authorization Bypass Through User-Controlled Key", usage: ALLOWED}
+  CWE-770:  {name: "Allocation of Resources Without Limits or Throttling", usage: ALLOWED}
+  CWE-778:  {name: "Insufficient Logging", usage: ALLOWED}
+  CWE-787:  {name: "Out-of-bounds Write", usage: ALLOWED-WITH-REVIEW}
+  CWE-798:  {name: "Use of Hard-coded Credentials", usage: ALLOWED-WITH-REVIEW}
+  CWE-840:  {name: "Business Logic Errors", usage: PROHIBITED}   # a Grouping; map the root cause instead (prose now cites CWE-1284)
+  CWE-841:  {name: "Improper Enforcement of Behavioral Workflow", usage: ALLOWED}
+  CWE-862:  {name: "Missing Authorization", usage: ALLOWED-WITH-REVIEW}
+  CWE-863:  {name: "Incorrect Authorization", usage: ALLOWED-WITH-REVIEW}
+  CWE-918:  {name: "Server-Side Request Forgery", usage: ALLOWED}
+  CWE-1104: {name: "Use of Unmaintained Third Party Components", usage: ALLOWED}
+  CWE-1284: {name: "Improper Validation of Specified Quantity in Input", usage: ALLOWED}
+  CWE-1336: {name: "Improper Neutralization of Special Elements Used in a Template Engine", usage: ALLOWED}
+  CWE-1464: {name: "Improper Session Invalidation", usage: ALLOWED}
+
+# Keyed by path relative to playbooks/, forward slashes. Picks come from each
+# playbook's title and headings (see GRILL.md Q15 in the build notes).
+playbooks:
+  active-directory.md:            {cwes: [CWE-522, CWE-269]}
+  business-logic.md:              {cwes: [CWE-841, CWE-472, CWE-602]}   # not CWE-840: PROHIBITED grouping
+  command-injection.md:           {cwes: [CWE-78, CWE-77]}
+  cve-intelligence.md:            {cwes: [], kind: methodology}
+  deserialization-ssti.md:        {cwes: [CWE-502, CWE-1336, CWE-94]}
+  exploit-validation.md:          {cwes: [], kind: methodology}
+  file-inclusion.md:              {cwes: [CWE-22, CWE-98]}
+  file-upload.md:                 {cwes: [CWE-434]}
+  graphql.md:                     {cwes: [CWE-200, CWE-770, CWE-862]}
+  idor-access-control.md:         {cwes: [CWE-639, CWE-862, CWE-863]}
+  jwt-client-side-bypass.md:      {cwes: [CWE-347, CWE-602]}   # 347, not DISCOURAGED parent 345: the tamper test proves the signature is never verified
+  osint-email-first-workflow.md:  {cwes: [], kind: methodology}
+  osint-people-and-targets.md:    {cwes: [], kind: methodology}
+  # one per OWASP A01-A10 section, the most specific ID available
+  owasp-top10-checklist.md:       {cwes: [CWE-862, CWE-863, CWE-327, CWE-89, CWE-79, CWE-78, CWE-287, CWE-502, CWE-1104, CWE-778, CWE-918]}
+  pivoting.md:                    {cwes: [], kind: methodology}
+  race-conditions.md:             {cwes: [CWE-362, CWE-367]}
+  report-writing-template.md:     {cwes: [], kind: methodology}
+  severity-escalation-chaining.md: {cwes: [], kind: methodology}
+  # items 4-5 cite 1464 (replaces deprecated 613), 863 (replaces DISCOURAGED 285), 1284 (root cause under PROHIBITED 840); sinks from the "trace input" pass
+  source-code-audit-checklist.md: {cwes: [CWE-798, CWE-1464, CWE-863, CWE-1284, CWE-204, CWE-89, CWE-78, CWE-22]}
+  sqli.md:                        {cwes: [CWE-89]}
+  ssrf.md:                        {cwes: [CWE-918]}
+  tool-reference-nmap.md:         {cwes: [], kind: methodology}
+  web-recon-methodology.md:       {cwes: [], kind: methodology}
+  xss.md:                         {cwes: [CWE-79]}
+  csrf.md:                        {cwes: [CWE-352]}   # prose cites CWE-1275 (SameSite); not proven by the verifier
+  xxe.md:                         {cwes: [CWE-611]}
+  ctf/README.md:                  {cwes: [], kind: methodology}
+  ctf/crypto.md:                  {cwes: [CWE-327, CWE-330]}
+  ctf/forensics.md:               {cwes: [], kind: methodology}
+  ctf/misc-osint.md:              {cwes: [], kind: methodology}
+  ctf/pwn.md:                     {cwes: [CWE-787, CWE-121, CWE-122, CWE-120, CWE-416, CWE-134]}
+  ctf/reversing.md:               {cwes: [], kind: methodology}
+  ctf/web.md:                     {cwes: [CWE-89, CWE-79, CWE-22, CWE-1336, CWE-918]}
+
+# Keys must equal verifier.CLAIMS. Each list is what the verifier code actually proves.
+claims:
+  auto:           {cwes: [CWE-89, CWE-79]}    # same injection engine; confirms either class
+  sqli:           {cwes: [CWE-89]}            # error / boolean / time SQLi
+  xss:            {cwes: [CWE-79]}            # execution confirmed in a real browser
+  ssrf:           {cwes: [CWE-918]}           # OOB callback
+  open_redirect:  {cwes: [CWE-601]}           # off-host 3xx Location
+  idor:           {cwes: [CWE-639]}           # victim-marker differential
+  jwt:            {cwes: [CWE-347]}           # tampered payload accepted with original signature
+  race_condition: {cwes: [CWE-362, CWE-367]}  # concurrent burst overshoots the invariant
+  business_logic: {cwes: [CWE-472, CWE-602]}  # server honours a client-supplied immutable param
+  csrf:           {cwes: [CWE-352]}           # cross-site forged state change read back
+  crlf:           {cwes: [CWE-113]}           # injected random header returned as a separate response header
+  path_traversal: {cwes: [CWE-22]}            # file signature/marker in payload, absent from baseline + control
+
+# Keys must equal AgentProfile.name over hivemind.agents.PHASES.
+specialists:
+  runtime-recon:  {cwes: [], kind: support}
+  code-audit:     {cwes: [], kind: support}
+  injection:      {cwes: [CWE-89, CWE-78, CWE-77, CWE-1336, CWE-90]}   # "(SQLi, command, template, LDAP)"
+  client-side:    {cwes: [CWE-79, CWE-918, CWE-601, CWE-352, CWE-113]} # "(XSS, SSRF, open redirect, CRLF, CSRF)"
+  access-control: {cwes: [CWE-639, CWE-862, CWE-863]}                  # "(IDOR, BOLA, broken authorization)"
+  auth:           {cwes: [CWE-347, CWE-602, CWE-287, CWE-384, CWE-1464]}  # "(JWT, session, token)"; 1464 replaces deprecated 613
+  business-logic: {cwes: [CWE-362, CWE-367, CWE-841, CWE-472, CWE-1284]}  # races + client-trusted business params + quantity
+  path-traversal: {cwes: [CWE-22]}                                     # traversal_scan + claim=path_traversal; RFI (98) untestable
+  validator:      {derived: claims}                                    # union of all claim CWEs: what verify_finding can prove
+  reporter:       {cwes: [], kind: support}
