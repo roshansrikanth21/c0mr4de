@@ -1323,9 +1323,11 @@ def _verify_path_traversal(request: dict, point: str, value: str, victim_marker:
         return Verdict("UNCONFIRMED", "path_traversal",
                        evidence=[f"payload {name}={value!r} returned HTTP {hit.status_code}, {len(hit.text or '')} bytes"],
                        detail="The payload did not return file content, so no file read is shown.")
-    kinds = signatures(hit.text, base.text + "\n" + ctrl.text)
+    decoded = urllib.parse.unquote(urllib.parse.unquote(value))
+    kinds = signatures(hit.text, "\n".join((base.text, ctrl.text, value, decoded)))   # an echoed payload is no read
     marker_ok = bool(victim_marker) and victim_marker in hit.text \
-        and victim_marker not in base.text and victim_marker not in ctrl.text
+        and victim_marker not in base.text and victim_marker not in ctrl.text \
+        and not _from_request(victim_marker, request, value)
     evidence = [f"baseline {name}={orig!r}: HTTP {base.status_code}, {len(base.text)} bytes",
                 f"control {name}={ctrl_val!r} (same prefix, nonexistent file): HTTP {ctrl.status_code}, "
                 f"{len(ctrl.text)} bytes",
@@ -1342,8 +1344,8 @@ def _verify_path_traversal(request: dict, point: str, value: str, victim_marker:
                               f"contents of a file it should not serve.")
     if victim_marker and victim_marker in hit.text:
         return Verdict("INCONCLUSIVE", "path_traversal", evidence=evidence,
-                       detail=f"Marker {victim_marker!r} is in the payload response but ALSO in the baseline or "
-                              f"control, so it is not discriminating.")
+                       detail=f"Marker {victim_marker!r} is in the payload response but ALSO in the baseline, the "
+                              f"control or your own request, so it proves nothing. Use a string only the file holds.")
     return Verdict("INCONCLUSIVE" if hit.text != base.text else "UNCONFIRMED", "path_traversal", evidence=evidence,
                    detail="The payload returned content, but no known file signature and no victim_marker matched. "
                           "If you know a string that must be in the target file (e.g. the flag prefix or a key "

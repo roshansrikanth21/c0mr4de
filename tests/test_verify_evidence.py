@@ -1,5 +1,5 @@
-"""race_condition, business_logic and idor confirm on evidence, not on how the replies look. Each runs against a
-loopback app that has a safe and a vulnerable version of the same endpoint."""
+"""race_condition, business_logic, idor and path_traversal confirm on evidence, not on how the replies look. Each
+runs against a loopback app that has a safe and a vulnerable version of the same endpoint."""
 import base64
 import http.server
 import json
@@ -58,6 +58,10 @@ class App(http.server.BaseHTTPRequestHandler):
             status = 500 if shop.redeemed else 200
         elif path == "/orders/breaks":             # readable until the tampered order exists
             status = 500 if 21 in shop.orders else 200
+        elif path == "/view/safe":                 # opens nothing: only repeats the name
+            body = {"error_msg": "cannot open " + q.get("file", "")}
+        elif path == "/view/leaky":                # reads outside its folder
+            body = {"content": "internal: project-orchid budget" if q.get("file") == "../secret.txt" else "Welcome"}
         elif path == "/cart/safe":                 # ignores the client's price, but echoes it
             shop.orders.append(100)
             body = {"submitted_price": q.get("price"), "charged": 100}
@@ -269,3 +273,21 @@ def test_what_the_request_did_not_carry_is_not_claimed():
                "body": '{"email": "me@x.example"}'}
     assert not verifier._from_request("victim@x.example", request)
     assert not verifier._from_request("22 Fake Street", request)
+
+
+# --- path_traversal ----------------------------------------------------------
+
+def view(base, endpoint, value, marker):
+    return verifier.verify("path_traversal", get(base, endpoint + "?file=a.txt"), point="file", value=value,
+                           victim_marker=marker)
+
+
+@pytest.mark.parametrize("value, marker", [("../secret.txt", "secret"), ("../FLAG{planted_by_me}", "")])
+def test_path_traversal_echoed_payload_is_not_a_file_read(base, value, marker):
+    v = view(base, "/view/safe", value, marker)
+    assert v.verdict == "INCONCLUSIVE", v.to_text()
+
+
+def test_path_traversal_real_read_still_confirms(base):
+    v = view(base, "/view/leaky", "../secret.txt", "project-orchid")
+    assert v.verdict == "CONFIRMED", v.to_text()
