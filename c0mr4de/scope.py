@@ -5,18 +5,22 @@ the bug-bounty 'rules of engagement' - keeps the agent inside the authorized
 boundary and pointed at the vuln classes you care about."""
 from __future__ import annotations
 
+import re
 import threading
 from urllib.parse import urlparse
 
 _lock = threading.Lock()
 _scope = {"in": [], "out": [], "focus": ""}
+_HOSTLIKE = re.compile(r"[\w.:-]+\Z")   # a name or an IP address: no spaces, %, slashes or brackets
 
 
 def _host(url_or_host: str) -> str:
+    """The host in a URL or bare host. `http://ok.com:80@evil.com/` is evil.com, not ok.com."""
     h = (url_or_host or "").strip().lower()
-    if "://" in h:
-        h = urlparse(h).netloc
-    return h.split("/")[0].split(":")[0]
+    try:
+        return (urlparse(h if "://" in h else "//" + h).hostname or "").rstrip(".")
+    except ValueError:
+        return ""
 
 
 def set_scope(in_scope: list[str] | None = None, out_of_scope: list[str] | None = None, focus: str = "") -> str:
@@ -41,17 +45,16 @@ def _matches(host: str, patterns: list[str]) -> bool:
 
 def check(url: str) -> str:
     """'out' (explicitly out of scope - block), 'in' (allowed), or 'unknown'."""
-    host = _host(url)
-    if not host:
-        return "unknown"
+    # a backslash is part of the login name to httpx but a slash to a browser: both readings must pass
+    hosts = {_host(url), _host((url or "").replace("\\", "/"))}
     with _lock:
-        if _matches(host, _scope["out"]):
+        if any(_matches(h, _scope["out"]) for h in hosts if h):
             return "out"
-        if _scope["in"] and _matches(host, _scope["in"]):
-            return "in"
-        if _scope["in"]:
+        if not all(_HOSTLIKE.match(h) for h in hosts):
+            return "unknown"  # one reading is not a host at all: fail closed
+        if _scope["in"] and not all(_matches(h, _scope["in"]) for h in hosts):
             return "unknown"  # scope defined but host not listed
-        return "in"  # no scope set -> nothing blocked
+        return "in"  # listed, or no scope set -> nothing blocked
 
 
 def require(url: str) -> None:
