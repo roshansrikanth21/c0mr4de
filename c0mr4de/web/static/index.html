@@ -945,8 +945,8 @@
         <input id="vPoint" class="vin" placeholder="injection point, e.g. id or header:X-Forwarded-For" />
       </div>
       <div class="vrow" id="vIdorRow" style="display:none;flex-direction:column;gap:8px">
-        <input id="vMarker" class="vin" placeholder="victim marker: the victim's unique datum (email/id) that should appear ONLY in their record - required to CONFIRM" />
-        <textarea id="vControl" rows="4" placeholder="control: the SAME request with YOUR OWN id (recommended - proves the marker is absent from your own data)"></textarea>
+        <input id="vMarker" class="vin" placeholder="victim marker: the victim's datum that is ONLY in their record and NOT in your request (phone, address) - required to CONFIRM" />
+        <textarea id="vControl" rows="4" placeholder="control: the SAME request with YOUR OWN id - required to CONFIRM (proves the marker is absent from your own data)"></textarea>
       </div>
       <div class="vrow" id="vJwtRow" style="display:none">
         <input id="vField" class="vin" placeholder="jwt field to tamper, e.g. role" />

@@ -126,8 +126,8 @@ ACCESS_CONTROL = AgentProfile(
     playbooks=["idor-access-control.md"],
     system=("You are the ACCESS-CONTROL specialist (IDOR, BOLA, broken authorization) in a pentest hivemind. Use "
             "the shared surface and the operator session. To CONFIRM an IDOR, use verify_finding (claim=idor) with "
-            "a control request (the same endpoint with YOUR own id) AND the victim's unique marker - differing "
-            "bodies alone are NOT proof. Attach a PoC. Report only confirmed cross-user access."),
+            "a control request (the same endpoint with YOUR own id) AND a victim marker your request does not "
+            "already contain (phone, address, name) - differing bodies alone are NOT proof. Attach a PoC. Report only confirmed cross-user access."),
     tool_names=["http_request", "crawl_site", "verify_finding", "decode_jwt", "make_poc", "note_gap", *_CONSULT],
 )
 
@@ -149,10 +149,12 @@ BUSINESS_LOGIC = AgentProfile(
             "exploit specialists structurally can't: bugs with no bad syntax, just a server trusting something "
             "it shouldn't or skipping a step it assumed would always happen. Two concrete things to actually hunt: "
             "(1) RACE CONDITIONS - a limited action (redeem/withdraw/claim/one-per-user) that reads state then "
-            "writes it; use verify_finding (claim=race_condition, expected_max_success=1) to fire it concurrently "
-            "and prove the overshoot. (2) CLIENT-TRUSTED BUSINESS PARAMS - price/quantity/discount/role sent by "
-            "the client; use verify_finding (claim=business_logic, point, value) to tamper one and prove the "
-            "server honors it instead of recomputing it. NEVER stop at a low/no-impact finding - every hit here "
+            "writes it; use verify_finding (claim=race_condition, expected_max_success=1, state_request=a read of "
+            "the balance/stock/history, state_marker=text that appears once per applied action) to fire it "
+            "concurrently and prove the overshoot. (2) CLIENT-TRUSTED BUSINESS PARAMS - price/quantity/discount/"
+            "role sent by the client; use verify_finding (claim=business_logic, point, value, state_request, "
+            "state_marker) to tamper one and prove the server applied it instead of recomputing it - an echo of "
+            "your value proves nothing. NEVER stop at a low/no-impact finding - every hit here "
             "is a starting primitive, not the end: chase the chain (see severity-escalation-chaining.md) toward "
             "real impact before reporting. Attach a PoC for anything confirmed."),
     tool_names=["http_request", "crawl_site", "verify_finding", "make_poc", "note_gap", "payloads", *_CONSULT],
@@ -187,7 +189,8 @@ VALIDATOR = AgentProfile(
             "IMPORTANT: only a verify_finding call returning [CONFIRMED] counts - reproducing the exploit by "
             "hand and writing 'CONFIRMED' in prose records NOTHING (you have no raw HTTP tool for that reason). For a JWT lead call "
             "verify_finding(claim=jwt, request={the protected endpoint + Authorization header}, field, value). For a "
-            "CSRF lead call verify_finding(claim=csrf, request, state_request, state_marker)."),
+            "CSRF lead call verify_finding(claim=csrf, request, state_request, state_marker). Race-condition and "
+            "business-logic leads also need state_request and state_marker to confirm."),
     # No http_request on purpose: given it, models re-ran exploits by hand and wrote
     # "CONFIRMED" in prose instead of calling the verifier (seen in live runs). With
     # verify_finding as the only way to touch the target, proof is structural.

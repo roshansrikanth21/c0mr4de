@@ -48,6 +48,12 @@ matching against known-bad input.
 
 ## Report
 
+`verify_finding(claim=business_logic, ...)` needs evidence that the value was
+applied: `state_request` + `state_marker` (a read of the order/balance that shows
+the marker only after the tampered request), or `state_marker` alone (something
+in the reply the server worked out from your value, such as a total). Your value
+echoed back is not evidence.
+
 Show the exact tampered/replayed request, the baseline for comparison, and the
 concrete resulting state that proves impact (order total, account balance, granted
 role) - not just "the server accepted a weird value". State what the server SHOULD

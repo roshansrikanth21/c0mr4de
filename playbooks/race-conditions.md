@@ -26,7 +26,8 @@ pass the check before any of them commits. Classic money/logic bugs:
    enough to prove most web races.
 3. **Confirm the overshoot in state, not the responses:** did the balance go
    negative? coupon apply twice? counter exceed the cap? The proof is the
-   inconsistent end state, e.g. 5 "success" responses for a one-time action.
+   inconsistent end state, e.g. a one-time coupon listed 5 times in the history.
+   `verify_finding` needs `state_request` + `state_marker` to measure that.
 
 ## Notes
 - Send in-flight before the first commit; local concurrency to a remote host is

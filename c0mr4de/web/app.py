@@ -953,9 +953,12 @@ def verify_route(payload: dict = Body(...)):
             return {"error": "provide `request` (a raw HTTP request) or `url`."}
         ctrl = (parse_http_request(payload["control_request"], base)
                 if (payload.get("control_request") or "").strip() else None)
+        state = (parse_http_request(payload["state_request"], base)
+                 if (payload.get("state_request") or "").strip() else None)
     except ValueError as exc:
         return {"error": f"could not parse the request: {exc}"}
     vd = verify(payload.get("claim") or "auto", req, point=payload.get("point") or "",
+                state_request=state, state_marker=payload.get("state_marker") or "",
                 control_request=ctrl, field_name=payload.get("field") or "", value=payload.get("value") or "",
                 victim_marker=payload.get("victim_marker") or "")
     return vd.to_dict()

@@ -50,9 +50,11 @@ def verify_finding(claim: str = "auto", request: str = "", url: str = "", method
                         "control_request='GET http://host/u?id=1 HTTP/1.1', victim_marker='victim@x.com')",
                 "jwt": "verify_finding(claim='jwt', url='http://host/me', field='role', value='admin')",
                 "race_condition": "verify_finding(claim='race_condition', url='http://host/redeem', "
-                                  "method='POST', expected_max_success=1)",
+                                  "method='POST', expected_max_success=1, "
+                                  "state_request='GET http://host/history HTTP/1.1', state_marker='SAVE10')",
                 "business_logic": "verify_finding(claim='business_logic', url='http://host/cart?price=100', "
-                                  "point='price', value='1')",
+                                  "point='price', value='7', state_request='GET http://host/orders HTTP/1.1', "
+                                  "state_marker='\"charged\": 7')",
                 "csrf": "verify_finding(claim='csrf', request='POST /account/email HTTP/1.1\\nHost: host\\n"
                         "Cookie: session=x\\n\\nemail=c0mr4de-csrf@example.net', "
                         "state_request='GET /account HTTP/1.1\\nHost: host', state_marker='c0mr4de-csrf@example.net')",
@@ -87,13 +89,19 @@ TOOLS = [
             "(`request` = a raw HTTP request pasted from Burp, preferred; or `url` + `method`/`headers`/`body`) "
             "and a `claim`: " + " | ".join(CLAIMS) + ". `point` names the injection point (a query/body/header "
             "param; prefix with query:/body:/json:/header: to be explicit). For idor, pass `control_request` = the "
-            "SAME endpoint with YOUR own id AND `victim_marker` = the victim's unique datum (email/id) that should "
-            "appear only in their record - IDOR CONFIRMS only when that marker is in the target and not your control. "
-            "For jwt, pass `field` and `value` to tamper (e.g. role=admin). For race_condition, just give the "
-            "SAME limited-action request (coupon redeem, withdraw, claim) and `expected_max_success` (default 1) - "
-            "it fires `concurrency` (default 10) copies at once and CONFIRMS only if more succeeded than that. For "
-            "business_logic, pass `point` (a client-supplied business param: price/quantity/discount/role) and "
-            "`value` (the tampered value) - CONFIRMS only if the server HONORS it instead of rejecting/recomputing. "
+            "SAME endpoint with YOUR own id AND `victim_marker` = the victim's unique datum that should appear only "
+            "in their record and that your request does NOT contain (phone, address, name - not the id or email you "
+            "asked for) - IDOR CONFIRMS only when that marker is in the target and not your control. "
+            "For jwt, pass `field` and `value` to tamper (e.g. role=admin). For race_condition, give the "
+            "SAME limited-action request (coupon redeem, withdraw, claim), `expected_max_success` (default 1), "
+            "`state_request` = a raw request that READS the balance/stock/history and `state_marker` = text that "
+            "appears there once for each time the action was applied. It fires `concurrency` (default 10) copies at "
+            "once and CONFIRMS only if the state gained more than allowed and one further request on its own adds "
+            "nothing; how many replies looked successful never confirms. For business_logic, pass `point` (a "
+            "client-supplied business param: price/quantity/discount/role) and `value` (the tampered value), plus "
+            "evidence that it was applied: `state_request` + `state_marker` = text the read shows only after the "
+            "tampered request, or `state_marker` alone = something in the tampered reply that the server worked out "
+            "from your value (a total, an unlocked feature). Your value being echoed back never confirms. "
             "For csrf, give the cookie-authenticated state-changing `request`, `state_request` = a raw request that "
             "READS the affected state and `state_marker` = the value your request writes - it replays the request "
             "cross-site like a browser would (token stripped/forged, attacker Origin) and CONFIRMS only when the "
@@ -104,8 +112,9 @@ TOOLS = [
             "same-prefix nonexistent-file control do not. "
             "For crlf, `point` = a param that ends up in a response header (redirect targets, language, filenames) or "
             "'path' for the URL path - CONFIRMS only if an injected random header comes back as a real header. "
-            "Returns CONFIRMED only when a hard signal proves it (timing/OOB/execution/differential/overshoot "
-            "count); otherwise UNCONFIRMED or INCONCLUSIVE. A response code or a reflection alone never confirms. "
+            "Returns CONFIRMED only when a hard signal proves it (timing/OOB/execution/differential/state "
+            "change); otherwise UNCONFIRMED or INCONCLUSIVE, which says what to check by hand. A response code or a "
+            "reflection alone never confirms. "
             "Use this to check your own findings and to gate anything before it goes in a report. A CONFIRMED "
             "result carries a verification_id: write_report marks a finding verified only with it."
         ),
@@ -121,11 +130,11 @@ TOOLS = [
                 "point": {"type": "string", "description": "injection point name, e.g. id, q, or header:X-Forwarded-For; "
                                                             "for business_logic, the business param name e.g. price"},
                 "control_request": {"type": "string", "description": "for idor: raw request for the SAME endpoint with your OWN id"},
-                "victim_marker": {"type": "string", "description": "for idor: the victim's unique datum (email/id) that should appear only in their record"},
+                "victim_marker": {"type": "string", "description": "for idor: the victim's unique datum that should appear only in their record and is not in your request"},
                 "field": {"type": "string", "description": "for jwt: payload field to tamper, e.g. role"},
                 "value": {"type": "string", "description": "for jwt/business_logic: the new/tampered value, e.g. admin or 1; for path_traversal: the payload, e.g. ../../etc/passwd"},
-                "state_request": {"type": "string", "description": "for csrf: raw request that READS the state the forged request changes, e.g. GET /account"},
-                "state_marker": {"type": "string", "description": "for csrf: the value the request writes (e.g. a new unique email) - must appear in state_request only after the forgery"},
+                "state_request": {"type": "string", "description": "for csrf, race_condition, business_logic: raw request that READS the affected state, e.g. GET /account"},
+                "state_marker": {"type": "string", "description": "for csrf: the value the request writes (e.g. a new unique email) - must appear in state_request only after the forgery; for race_condition: text that appears once per applied action; for business_logic: text that shows only if the tampered value was applied"},
                 "base_scheme": {"type": "string", "description": "http or https when a raw request has a relative path (default: inferred from url / Host)"},
                 "concurrency": {"type": "integer", "description": "for race_condition: how many concurrent copies to fire (default 10)"},
                 "expected_max_success": {"type": "integer", "description": "for race_condition: the business-correct max successes (default 1)"},

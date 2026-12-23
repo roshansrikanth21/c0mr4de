@@ -288,14 +288,14 @@ def test_jwt_denied_baseline_and_tamper_still_denied_inconclusive(monkeypatch):
 
 # ---------- race_condition ----------
 
-def test_race_condition_overshoot_confirmed(monkeypatch):
-    # every concurrent copy "succeeds" (record-like) - with the default
-    # expected_max_success=1, 10 successes is a clear overshoot.
+def test_race_condition_successful_looking_replies_are_only_a_lead(monkeypatch):
+    # every concurrent copy "succeeds" (record-like), but a reply does not show what was applied;
+    # test_verify_evidence.py confirms the real thing from the state.
     patch_req(monkeypatch, lambda *a, **k: FakeResp(text='{"status":"redeemed"}'))
     req = {"method": "POST", "url": "http://t/redeem", "headers": {}, "body": ""}
     verdict = v.verify("race_condition", req)
-    assert verdict.verdict == "CONFIRMED" and verdict.technique == "concurrent request burst"
-    assert verdict.reproduction
+    assert verdict.verdict == "INCONCLUSIVE" and verdict.technique == "concurrent request burst"
+    assert verdict.reproduction and not verdict.verification_id
 
 
 def test_race_condition_properly_serialized_unconfirmed(monkeypatch):
@@ -318,17 +318,16 @@ def test_race_condition_respects_expected_max_success(monkeypatch):
 
 # ---------- business_logic ----------
 
-def test_business_logic_honored_value_confirmed(monkeypatch):
-    # the server echoes back whatever price the client sent, instead of
-    # recomputing it server-side - a tampered price is honored.
+def test_business_logic_echoed_value_is_only_a_lead(monkeypatch):
+    # the reply repeats whatever price the client sent. That shows it was received, not applied.
     def fake(url, method="GET", hdrs=None, body=""):
         price = _q(url, "price")
         return FakeResp(text=f'{{"order_total": {price}, "status": "ok"}}')
     patch_req(monkeypatch, fake)
     req = {"method": "GET", "url": "http://t/cart?price=50", "headers": {}, "body": ""}
     verdict = v.verify("business_logic", req, point="price", value="1")
-    assert verdict.verdict == "CONFIRMED" and verdict.technique == "client-trusted business parameter"
-    assert verdict.reproduction
+    assert verdict.verdict == "INCONCLUSIVE" and "by hand" in verdict.detail
+    assert verdict.reproduction and not verdict.verification_id
 
 
 def test_business_logic_server_recomputed_unconfirmed(monkeypatch):

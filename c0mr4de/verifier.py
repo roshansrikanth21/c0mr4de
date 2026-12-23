@@ -2,9 +2,9 @@
 
 Hand it a concrete request (a raw HTTP request from Burp, or url+param) and a
 CLAIM, and it re-derives the HARD signal for that claim and returns a blunt
-verdict: CONFIRMED only when a deterministic check proved it, UNCONFIRMED
-otherwise. It never upgrades a claim it cannot reproduce, and a response code or
-a reflection alone is never a confirmation.
+verdict: CONFIRMED only when a deterministic check proved it, UNCONFIRMED or
+INCONCLUSIVE otherwise. It never upgrades a claim it cannot reproduce, and a
+response code or a reflection alone is never a confirmation.
 
 The verdict is decided by CODE on measured signals, not by any language model -
 that is what makes it trustworthy on a weak local model. It reuses the proven
@@ -16,10 +16,13 @@ and adds what verification needs on top: targeted injection into any point of a
 given request, a single-hop open-redirect check, a cross-account IDOR
 differential, and JWT signature-verification testing.
 CSRF is confirmed only by a browser-faithful cross-site replay whose state change
-is read back (the marker absent before, present after).
+is read back (the marker absent before, present after). Race conditions and
+business logic likewise need evidence of what the server applied, not what it
+replied, and IDOR needs a victim datum the request did not already carry.
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import secrets
@@ -503,13 +506,42 @@ def _record_like(status: int, body: str) -> bool:
     return True
 
 
+def _from_request(text: str, request: dict, *also_sent: str) -> bool:
+    """True if we sent `text` ourselves, so a reply carrying it may only be repeating it. Reads the URL, headers
+    and body (plus `also_sent`) through percent, JSON and base64 encoding, ignoring case."""
+    body = request["body"] or ""
+    blobs = [request["url"], body, *request["headers"].values(), *also_sent]
+    try:
+        blobs.append(json.dumps(json.loads(body), ensure_ascii=False))   # undoes \uXXXX and \/ escapes
+    except ValueError:
+        pass
+    blobs = [str(b) for b in blobs]
+    for _ in range(2):          # percent-decoding, once and twice over
+        blobs += [urllib.parse.unquote_plus(b) for b in blobs]
+    for blob in set(blobs):
+        for token in re.findall(r"[A-Za-z0-9_-]{8,}", blob) + re.findall(r"[A-Za-z0-9+/]{8,}", blob):
+            token = token.replace("-", "+").replace("_", "/")
+            try:
+                blobs.append(base64.b64decode(token + "=" * (-len(token) % 4)).decode("utf-8", "ignore"))
+            except ValueError:
+                pass
+    return any(text.casefold() in b.casefold() for b in blobs)
+
+
+def _read_state(state_request: dict) -> tuple[int, str]:
+    r = _request(state_request["url"], state_request["method"],
+                 _fwd_headers(state_request["headers"]), state_request["body"])
+    return r.status_code, r.text or ""
+
+
 def _verify_access_control(request: dict, control_request: dict | None, victim_marker: str = "") -> Verdict:
     """IDOR / BOLA. 'Two different 200s' is NEVER proof on its own: volatile content
     (timestamps, CSRF tokens, view counters) or simply a second object of your own
     makes bodies differ. A real confirmation needs POSITIVE evidence that you reached
     ANOTHER user's data:
-      - victim_marker: the victim's own datum (email/id/username) that MUST appear in
-        the TARGET body and MUST NOT appear in your own CONTROL body, or
+      - victim_marker: the victim's own datum (phone/address/name) that MUST appear in
+        the TARGET body, MUST NOT appear in your own CONTROL body and MUST NOT be
+        something your request already carried (a server can simply repeat it back), or
       - (weaker) differing record-like bodies, reported as a LEAD (INCONCLUSIVE), never
         as CONFIRMED.
     """
@@ -533,32 +565,34 @@ def _verify_access_control(request: dict, control_request: dict | None, victim_m
 
     # STRONGEST signal: the victim's own identifying datum comes back to your session.
     if victim_marker:
-        in_target = victim_marker in tr.text
-        if cr is not None:
-            if in_target and victim_marker not in cr.text:
-                return Verdict("CONFIRMED", "idor", technique="victim-marker differential",
-                               evidence=[f"victim marker {victim_marker!r} is PRESENT in the target response "
-                                         f"(HTTP {tr.status_code}) and ABSENT from your own control response",
-                                         "your session read data belonging to the other user"],
-                               reproduction=repro,
-                               detail="Confirmed IDOR/BOLA: the victim's own identifying data is returned to your session.")
-            if in_target:
-                return Verdict("INCONCLUSIVE", "idor",
-                               evidence=[f"marker {victim_marker!r} appears in BOTH target and control"],
-                               detail="The marker is not discriminating (it is in your own response too). "
-                                      "Choose a marker unique to the victim's object.")
+        if victim_marker not in tr.text:
             return Verdict("UNCONFIRMED", "idor",
                            evidence=[f"marker {victim_marker!r} not found in the target response"],
                            detail="Your session did not receive the victim's identifying data - no cross-user access shown.")
-        if in_target:
-            return Verdict("CONFIRMED", "idor", technique="victim-marker present",
-                           evidence=[f"victim marker {victim_marker!r} is present in the target response under your session"],
-                           reproduction=repro,
-                           detail="Confirmed IDOR/BOLA: the victim's identifying data is returned to your session. "
-                                  "(Add a control request to also show it is absent from your own object.)")
-        return Verdict("UNCONFIRMED", "idor",
-                       evidence=[f"marker {victim_marker!r} not found in the target response"],
-                       detail="The victim marker was not returned, so no cross-user access is shown.")
+        found = f"victim marker {victim_marker!r} is PRESENT in the target response (HTTP {tr.status_code})"
+
+        def unproven(why: str, todo: str) -> Verdict:
+            return Verdict("INCONCLUSIVE", "idor", technique="victim-marker", evidence=[found, why],
+                           reproduction=repro, detail=todo)
+
+        if _from_request(victim_marker, request):
+            return unproven("but your own request already carried it, so the reply may only be repeating it",
+                            "Use a datum of the victim's that your request does not contain (phone, address, full "
+                            "name, internal id), or open the reply and check by hand that it is really their record.")
+        if cr is None:
+            return unproven("but there is no control to show it is not on every reply",
+                            "Pass control_request: the same request with YOUR OWN id.")
+        if not _record_like(cr.status_code, cr.text):
+            return unproven(f"but your control returned no record (HTTP {cr.status_code})",
+                            "Fix control_request so it returns your own object, or compare the two replies by hand.")
+        if victim_marker in cr.text:
+            return unproven("but it is in your own control response too",
+                            "The marker is not discriminating. Choose one unique to the victim's object.")
+        return Verdict("CONFIRMED", "idor", technique="victim-marker differential",
+                       evidence=[found, "it is ABSENT from your own control response and was not in your request",
+                                 "your session read data belonging to the other user"],
+                       reproduction=repro,
+                       detail="Confirmed IDOR/BOLA: the victim's own identifying data is returned to your session.")
 
     # No marker: a differential is only a LEAD, never a confirmation.
     if cr is None:
@@ -721,15 +755,27 @@ def _verify_jwt(request: dict, field_name: str, value: str) -> Verdict:
                           "verified (or it answered with a redirect/login). No JWT tampering flaw on this field.")
 
 
-def _verify_race_condition(request: dict, concurrency: int = 10, expected_max_success: int = 1) -> Verdict:
-    """TOCTOU / race condition: fire `concurrency` copies of the SAME request at
-    once and count how many look like a genuine success (per _record_like).
-    CONFIRMED only when MORE requests succeeded than the stated business invariant
-    allows (e.g. a one-time coupon redeemed 5 times, inventory of 3 oversold to 7).
-    The proof is the overshoot count itself, not any single response - this is the
-    one claim where concurrency IS the signal. Kept to a modest default burst size
+def _reply_shape(status, text: str) -> tuple:
+    """A reply with ids, timestamps and counters blanked, so that two rejections compare equal."""
+    return status, re.sub(r"\w*\d\w*", "#", text or "")
+
+
+def _verify_race_condition(request: dict, concurrency: int = 10, expected_max_success: int = 1,
+                           state_request: dict | None = None, state_marker: str = "") -> Verdict:
+    """TOCTOU / race condition: fire `concurrency` copies of the SAME request at once.
+
+    The replies alone prove nothing: a correctly locked endpoint that answers 200
+    "already used" looks like ten successes. CONFIRMED needs the state itself:
+    `state_marker` (text that appears once per applied action) must gain more
+    occurrences in `state_request` than `expected_max_success` allows, and one more
+    request on its own must then add none - otherwise there is no limit to race, or
+    the marker counts attempts. Kept to a modest default burst size
     (playbooks/race-conditions.md: 'enough to prove it, not to disrupt')."""
     from concurrent.futures import ThreadPoolExecutor
+    if (state_request is not None) != bool(state_marker):
+        return Verdict("ERROR", "race_condition",
+                       detail="state_request and state_marker go together: a read of the balance/stock/history, and "
+                              "the text that appears once for each applied action. Nothing was sent.")
     fwd = _fwd_headers(request["headers"])
     method, url, body = request["method"], request["url"], request["body"]
 
@@ -740,37 +786,153 @@ def _verify_race_condition(request: dict, concurrency: int = 10, expected_max_su
         except httpx.HTTPError as exc:
             return None, str(exc)
 
-    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
-        results = list(ex.map(fire, range(max(1, concurrency))))
-    successes = [1 for status, text in results if status is not None and _record_like(status, text)]
-    n, errors = len(successes), sum(1 for status, _ in results if status is None)
-    repro = _curl(method, url, request["headers"], body)
-    if n > expected_max_success:
-        return Verdict(
-            "CONFIRMED", "race_condition", technique="concurrent request burst",
-            evidence=[f"fired {concurrency} concurrent identical requests ({errors} transport error(s))",
-                      f"{n} returned a genuine success response (record-like, not denied/empty/error) - "
-                      f"more than the expected max of {expected_max_success}"],
-            reproduction=repro,
-            detail=f"Confirmed TOCTOU/race condition: {n} of {concurrency} concurrent requests succeeded "
-                   f"where only {expected_max_success} should have been possible. Check the resulting STATE "
-                   f"(balance, stock, redemption count) to confirm real-world impact, not just the response count.")
-    return Verdict("UNCONFIRMED", "race_condition",
-                   evidence=[f"{n} of {concurrency} concurrent requests succeeded (expected max {expected_max_success})"],
-                   detail="No overshoot observed - either the server serializes this action correctly, or "
-                          "expected_max_success was set too high for what this endpoint should actually allow.")
+    def applied() -> int | None:          # how often the state shows the marker; None if the read fails
+        try:
+            status, text = _read_state(state_request)
+        except httpx.HTTPError:
+            return None
+        return text.count(state_marker) if 200 <= status < 300 else None
+
+    before = applied() if state_request is not None else None
+    if state_request is not None and before is None:
+        return Verdict("INCONCLUSIVE", "race_condition",
+                       detail="state_request gave no 2xx reply, so nothing could be compared. Nothing was sent: "
+                              "fix the read first, so a one-time action is not used up for nothing.")
+    copies = max(1, concurrency)
+    with ThreadPoolExecutor(max_workers=copies) as ex:
+        results = list(ex.map(fire, range(copies)))
+    n = sum(1 for status, text in results if status is not None and _record_like(status, text))
+    errors = sum(1 for status, _ in results if status is None)
+    evidence = [f"fired {copies} concurrent identical requests ({errors} transport error(s)); {n} replies looked "
+                f"like success (expected max {expected_max_success})"]
+    by_hand = "Check by hand what was applied: the balance, stock, redemption count or history."
+
+    def unproven(detail: str, verdict: str = "INCONCLUSIVE") -> Verdict:
+        return Verdict(verdict, "race_condition", technique="concurrent request burst", evidence=evidence,
+                       reproduction=_curl(method, url, request["headers"], body), detail=detail)
+
+    if errors == copies:
+        return unproven("No request got an answer, so nothing was tested.")
+    if state_request is None:
+        if n <= expected_max_success:
+            return unproven("No overshoot observed - either the server serializes this action correctly, or "
+                            "expected_max_success was set too high for what this endpoint should actually allow.",
+                            "UNCONFIRMED")
+        return unproven("Replies cannot show what was applied: a locked endpoint that answers 200 'already used' looks "
+                        f"the same. {by_hand} Or rerun on a fresh coupon/resource with state_request (a read of it) "
+                        "and state_marker (text that appears once for each applied action).")
+
+    after = applied()
+    if after is None:
+        return unproven(f"The state read failed after the burst. {by_hand}")
+    evidence.append(f"marker {state_marker!r} in the state read: {before} before the burst, {after} after")
+    if after - before <= expected_max_success:
+        if after <= before and n > expected_max_success:
+            return unproven("The replies look like success but the state read did not change, so state_request or "
+                            f"state_marker may not observe this action. {by_hand}")
+        return unproven("The state shows no more applied than the limit allows.", "UNCONFIRMED")
+
+    # Overshoot in the state. Control: the same request once more, on its own, must change nothing.
+    extra_status, extra_text = fire(0)
+    final = applied()
+    if extra_status is None or final is None:
+        return unproven(f"The follow-up control request or read failed. {by_hand}")
+    if final > after:
+        evidence.append("one more request on its own added to it as well")
+        return unproven("Either nothing limits this action at all (report a missing limit, not a race) or the marker "
+                        f"counts attempts rather than applied actions. {by_hand}")
+    rejected = _reply_shape(extra_status, extra_text)
+    accepted = sum(1 for s, t in results
+                   if s is not None and _record_like(s, t) and _reply_shape(s, t) != rejected)
+    if 0 < accepted <= expected_max_success:
+        evidence.append(f"only {accepted} burst reply differs from a rejection" if accepted == 1 else
+                        f"only {accepted} burst replies differ from a rejection")
+        return unproven("The marker probably appears more than once for each applied action. Count the records by "
+                        "hand, or pick a marker that appears once per action.")
+    evidence.append("one more request on its own added nothing: the limit holds one at a time, not all at once")
+    return Verdict(
+        "CONFIRMED", "race_condition", technique="concurrent request burst", evidence=evidence,
+        reproduction=_curl(method, url, request["headers"], body),
+        detail=f"Confirmed TOCTOU/race condition: the state gained {after - before} where only "
+               f"{expected_max_success} should have been possible (counting {state_marker!r}, once per action).")
 
 
-def _verify_business_logic(request: dict, point: str, value: str) -> Verdict:
+def _has_value(text: str, value: str) -> bool:
+    """`value` appears in `text` as a value of its own (the 1 in "21" does not count)."""
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(value)}(?![A-Za-z0-9])", text, re.I) is not None
+
+
+def _business_logic_read_back(raw_send, orig: str, name: str, value: str, state_request: dict,
+                              state_marker: str, repro: str) -> Verdict:
+    """CONFIRMED when `state_marker` is absent from the state before, still absent after the normal request
+    (the control), and present after the tampered one."""
+    def shows() -> bool | None:
+        try:
+            status, text = _read_state(state_request)
+        except httpx.HTTPError:
+            return None
+        return state_marker in text if 200 <= status < 300 else None
+
+    def result(verdict: str, detail: str, *evidence: str) -> Verdict:
+        return Verdict(verdict, "business_logic", technique="state read-back", evidence=list(evidence),
+                       reproduction=repro, detail=detail)
+
+    seen = shows()
+    if seen is None:
+        return result("INCONCLUSIVE", "state_request gave no 2xx reply. Nothing was sent: fix the read first.")
+    if seen:
+        return result("INCONCLUSIVE", f"Marker {state_marker!r} is in the state before anything was sent, so it "
+                                      "shows nothing. Pick one that only your value would produce. Nothing was sent.")
+    base = raw_send(orig)
+    if base.status_code >= 400:
+        return result("UNCONFIRMED", "No valid baseline: the request does not succeed normally.",
+                      f"baseline returned HTTP {base.status_code}")
+    seen = shows()
+    if seen is None or seen:
+        return result("INCONCLUSIVE", "The state read failed, or the normal request produces the marker too, so it "
+                                      "cannot show that your value was applied.")
+    tampered = raw_send(value)
+    if tampered.status_code >= 400:
+        return result("UNCONFIRMED", f"The server did not accept {name}={value!r} - no flaw shown here.",
+                      f"tampered value was rejected (HTTP {tampered.status_code})")
+    seen = shows()
+    if seen is None:
+        return result("INCONCLUSIVE", "The tampered request was sent, but the state could not be read afterwards. "
+                                      "Check the order total, receipt or balance by hand.",
+                      f"tampered request: HTTP {tampered.status_code}")
+    if seen:
+        return result("CONFIRMED", f"Confirmed: the server stored the effect of a client-supplied '{name}' it should "
+                                   "control/recompute itself.",
+                      f"marker {state_marker!r} was ABSENT from the state before and after the normal request "
+                      f"({name}={orig!r})",
+                      f"it is PRESENT after {name}={value!r} (HTTP {tampered.status_code})")
+    return result("INCONCLUSIVE", f"The request was accepted but the read does not show {state_marker!r}: the server "
+                                  "may have recomputed or ignored the value, or the read/marker does not observe it. "
+                                  "Check the order total, receipt or balance by hand.",
+                  f"tampered request: HTTP {tampered.status_code}")
+
+
+def _verify_business_logic(request: dict, point: str, value: str, state_request: dict | None = None,
+                           state_marker: str = "") -> Verdict:
     """Client-trusted business parameter (price/quantity/discount/role/...): tamper
-    `point` to `value` and check whether the server HONORS it - echoes/applies the
-    tampered value - rather than rejecting it or recomputing it server-side. Modeled
-    on _verify_jwt's accept/reject differential, but the signal here is inherently
-    softer (there is no universal 'business invariant' signal the way there is a
-    signature check) - UNCONFIRMED explicitly says so and tells the operator what to
-    check by hand instead of silently under- or over-claiming."""
+    `point` to `value` and check whether the server APPLIES it rather than rejecting
+    or recomputing it. A server that only repeats the value back has shown that it
+    received it, nothing more, so CONFIRMED needs one of:
+      - `state_request` + `state_marker`: a read of the order/balance that shows the
+        marker only after the tampered request, or
+      - `state_marker` alone: something in the tampered reply that the server worked
+        out from the value (a total, an unlocked feature), absent from the normal
+        reply and from the request.
+    Otherwise it says what to check by hand."""
+    if state_request is not None and not state_marker:
+        return Verdict("ERROR", "business_logic",
+                       detail="state_request needs a state_marker: the text the read shows only if your value was "
+                              "applied. Nothing was sent.")
     kind, name = _locate(request, point)
     raw_send, _, orig = _builder(request, kind, name)
+    if state_request is not None:
+        return _business_logic_read_back(raw_send, orig, name, value, state_request, state_marker,
+                                         _repro_for(request, kind, name, value))
     try:
         base = raw_send(orig)
     except httpx.HTTPError as exc:
@@ -788,16 +950,28 @@ def _verify_business_logic(request: dict, point: str, value: str) -> Verdict:
         return Verdict("UNCONFIRMED", "business_logic",
                        evidence=[f"tampered value was rejected or gave no real response (HTTP {tampered.status_code})"],
                        detail=f"The server did not accept {name}={value!r} - no business-logic flaw shown here.")
-    honored = value in tampered.text and value not in base.text
-    if honored:
-        return Verdict(
-            "CONFIRMED", "business_logic", technique="client-trusted business parameter",
-            evidence=[f"baseline {name}={orig!r}: HTTP {base.status_code}",
-                      f"tampered {name}={value!r}: HTTP {tampered.status_code}, tampered value appears in the "
-                      f"response (and did not appear in the baseline's response)",
-                      "the server applied the client-supplied value instead of validating/recomputing it"],
-            reproduction=repro,
-            detail=f"Confirmed: the server honors a client-supplied '{name}' it should control/recompute itself.")
+    sent = [f"baseline {name}={orig!r}: HTTP {base.status_code}",
+            f"tampered {name}={value!r}: HTTP {tampered.status_code}"]
+    by_hand = ("Check by hand what was really applied (order total, receipt, balance, role), or rerun with "
+               "state_request (a read of it) and state_marker (what it shows only if your value was applied).")
+    if state_marker:
+        if state_marker not in tampered.text or state_marker in base.text:
+            why = f"marker {state_marker!r} is not something only the tampered reply shows"
+        elif _has_value(state_marker, value) or _from_request(state_marker, request, value):
+            why = f"marker {state_marker!r} is your own input coming back, not something the server worked out"
+        else:
+            return Verdict(
+                "CONFIRMED", "business_logic", technique="client-trusted business parameter",
+                evidence=sent + [f"the tampered reply shows {state_marker!r}, which neither the normal reply nor your "
+                                 "request contained"],
+                reproduction=repro,
+                detail=f"Confirmed: the server acted on a client-supplied '{name}' it should control/recompute itself.")
+        return Verdict("INCONCLUSIVE", "business_logic", evidence=sent + [why], reproduction=repro, detail=by_hand)
+    if value in tampered.text and value not in base.text:
+        return Verdict("INCONCLUSIVE", "business_logic",
+                       evidence=sent + [f"the tampered reply repeats {value!r}, which shows the server received it, "
+                                        "not that it applied it"],
+                       reproduction=repro, detail=by_hand)
     return Verdict("UNCONFIRMED", "business_logic",
                    evidence=[f"tampered value accepted (HTTP {tampered.status_code}) but not found echoed in the response"],
                    detail=f"Accepted, but there is no positive evidence the tampered '{name}' was HONORED (the server "
@@ -1248,12 +1422,13 @@ def _route(claim: str, request: dict, point: str = "", control_request: dict | N
                 return Verdict("ERROR", claim, detail="jwt needs field_name (and value) to tamper, e.g. role=admin.")
             return _verify_jwt(request, field_name, value)
         if claim == "race_condition":
-            return _verify_race_condition(request, concurrency=concurrency, expected_max_success=expected_max_success)
+            return _verify_race_condition(request, concurrency=concurrency, expected_max_success=expected_max_success,
+                                          state_request=state_request, state_marker=state_marker)
         if claim == "business_logic":
             if not point:
                 return Verdict("ERROR", claim,
                                detail="business_logic needs `point` (the business param) and `value` (tampered to).")
-            return _verify_business_logic(request, point, value)
+            return _verify_business_logic(request, point, value, state_request, state_marker)
         if claim == "csrf":
             return _verify_csrf(request, point, value, state_request, state_marker)
         if claim == "path_traversal":
