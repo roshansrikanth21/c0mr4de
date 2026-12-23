@@ -43,7 +43,7 @@ _ACTION_CLASSES: dict[str, str] = {
     "nuclei_scan": "network_request", "reconftw": "network_request",
     "test_injection": "exploit_attempt", "test_all_params": "exploit_attempt",
     "fuzz_paths": "exploit_attempt", "fuzz_param": "exploit_attempt", "traversal_scan": "exploit_attempt", "brute_force": "exploit_attempt",
-    "tamper_jwt": "exploit_attempt", "oob_start": "exploit_attempt", "oob_poll": "exploit_attempt",
+    "tamper_jwt": "exploit_attempt", "verify_finding": "exploit_attempt", "oob_start": "exploit_attempt", "oob_poll": "exploit_attempt",
     "browser_navigate": "browser_action", "browser_eval": "browser_action",
     "browser_storage": "browser_action", "browser_screenshot": "browser_action",
 }
@@ -92,7 +92,7 @@ def request(tool: str, args: dict) -> str:
     _ensure()
     now = time.time()
     aid = _args_hash(tool, args) + format(int(now) % 100000, "05d")
-    target = next((args.get(k) for k in _TARGET_KEYS if args.get(k)), "")
+    target = ", ".join(dict.fromkeys(scope.targets(args)))   # also hosts inside raw requests
     _rec_path(aid).write_text(json.dumps({
         "id": aid, "tool": tool, "args_hash": _args_hash(tool, args),
         "args_preview": {k: args.get(k) for k in _TARGET_KEYS if args.get(k)},

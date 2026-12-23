@@ -346,8 +346,7 @@ def _repro_for(request: dict, kind: str, name: str, payload: str) -> str:
 def _no_follow(url, method, hdrs, body=""):
     """One hop only, so the server's own Location and headers stay visible and nothing leaves the scope."""
     from c0mr4de import scope
-    if scope.check(url) == "out":
-        raise PermissionError(f"{url} is OUT OF SCOPE")
+    scope.require(url)
     req_hdrs, _ = _scope_auth(url, dict(hdrs or {}))
     return httpx.request(method.upper(), url, headers=req_hdrs, content=body or None,
                          timeout=20, follow_redirects=False)
@@ -417,7 +416,7 @@ def _verify_open_redirect(request: dict, point: str) -> Verdict:
     for pl in payloads:
         try:
             r = raw_send(pl)
-        except (httpx.HTTPError, PermissionError):
+        except httpx.HTTPError:
             continue
         # Require an ACTUAL redirect status - a merely reflected Location on a 200 is not
         # a redirect. Then resolve Location against the request URL the way a browser does,
@@ -621,8 +620,7 @@ def _verify_jwt(request: dict, field_name: str, value: str) -> Verdict:
         not as the 200 the login page would give if we followed the redirect."""
         from c0mr4de import scope
         url = req["url"]
-        if scope.check(url) == "out":
-            raise PermissionError(f"{url} is OUT OF SCOPE")
+        scope.require(url)
         hdrs, _ = _scope_auth(url, _fwd_headers(req["headers"]))
         r = httpx.request(req["method"].upper(), url, headers=hdrs, content=req["body"] or None,
                           timeout=20, follow_redirects=False)
@@ -735,7 +733,7 @@ def _verify_race_condition(request: dict, concurrency: int = 10, expected_max_su
         try:
             r = _request(url, method, dict(fwd), body)
             return r.status_code, r.text
-        except (httpx.HTTPError, PermissionError) as exc:
+        except httpx.HTTPError as exc:
             return None, str(exc)
 
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
@@ -907,8 +905,7 @@ def _csrf_send(req: dict, browser: bool):
     is the operator's own legitimate request with full stored auth."""
     from c0mr4de import auth, scope
     url = req["url"]
-    if scope.check(url) == "out":
-        raise PermissionError(f"{url} is OUT OF SCOPE")
+    scope.require(url)
     hdrs = _fwd_headers(req["headers"])
     if browser:
         cookie = (auth.for_url(url) or {}).get("cookie")

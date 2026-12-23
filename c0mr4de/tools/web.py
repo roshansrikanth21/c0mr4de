@@ -58,8 +58,9 @@ def _request(url: str, method: str = "GET", hdrs: dict | None = None, body: str 
     cur, seen = url, set()
     resp = None
     for _ in range(_MAX_REDIRECTS + 1):
-        if scope.check(cur) == "out":
-            raise PermissionError(f"{cur} is OUT OF SCOPE per the rules of engagement")
+        if resp is not None and scope.check(cur) == "unknown":
+            return resp                      # redirect to an unlisted host: show it, don't follow it
+        scope.require(cur)
         req_hdrs, _ = _scope_auth(cur, dict(hdrs or {}))
         resp = httpx.request(method.upper(), cur, headers=req_hdrs, content=body or None,
                              timeout=20, follow_redirects=False)

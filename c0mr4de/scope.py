@@ -54,6 +54,13 @@ def check(url: str) -> str:
         return "in"  # no scope set -> nothing blocked
 
 
+def require(url: str) -> None:
+    """For code about to send traffic: with a scope set, only listed hosts may be contacted."""
+    if (verdict := check(url)) != "in":
+        raise PermissionError(f"{url} is OUT OF SCOPE per the rules of engagement" if verdict == "out" else
+                              f"{url} is not in the declared scope (the operator can add it)")
+
+
 # ---- tool-level scope enforcement -----------------------------------------------
 # PASSIVE tools read local/third-party data or do local-only transforms: no attack
 # traffic to a target, no state change. Everything NOT listed here is ACTIVE
@@ -70,15 +77,36 @@ PASSIVE_TOOLS: set[str] = {
     "greynoise_check", "otx_indicator", "shodan_host", "google_dork", "username_search",
     "email_osint", "env_report", "attack_surface_report", "render_osint_graph",
     "write_report", "import_scan", "burp_import", "ask_operator", "explain_run",
-    "list_recent_sessions", "redteam_tool", "redteam_categories", "verify_finding",
+    "list_recent_sessions", "redteam_tool", "redteam_categories",
     "ocr_image",
 }
 # arg keys that carry a target host/URL, checked against scope for active tools
 TARGET_ARG_KEYS = ("url", "target", "base_url", "domain", "host", "ip", "url_with_fuzz", "endpoint")
 
 
+# args that hold a whole raw HTTP request, so the host is inside the text (verify_finding)
+RAW_REQUEST_KEYS = ("request", "control_request", "state_request")
+
+
 def is_active_tool(name: str) -> bool:
     return name not in PASSIVE_TOOLS
+
+
+def targets(args: dict) -> list[str]:
+    """Every URL or host a tool call names, including the ones inside raw HTTP requests."""
+    found = []
+    for k in TARGET_ARG_KEYS + RAW_REQUEST_KEYS:
+        v = (args or {}).get(k)
+        if not (isinstance(v, str) and v.strip()):
+            continue
+        if k in RAW_REQUEST_KEYS:
+            from c0mr4de.verifier import parse_http_request  # lazy, like the verifier's own imports
+            try:
+                v = parse_http_request(v)["url"]
+            except ValueError:
+                continue  # the tool uses the same parser, so it refuses this request too
+        found.append(v)
+    return found
 
 
 def block_tool_args(tool_name: str, args: dict) -> str | None:
@@ -87,15 +115,13 @@ def block_tool_args(tool_name: str, args: dict) -> str | None:
     None = allowed. Passive tools are never checked - they don't send traffic."""
     if not is_active_tool(tool_name):
         return None
-    for k in TARGET_ARG_KEYS:
-        v = (args or {}).get(k)
-        if isinstance(v, str) and v.strip():
-            verdict = check(v)
-            if verdict == "out":
-                return f"BLOCKED: '{_host(v)}' is explicitly OUT of scope. Refusing to call {tool_name}."
-            if verdict == "unknown":
-                return (f"BLOCKED (fail-closed): '{_host(v)}' is not in the declared scope. "
-                        f"Add it to scope first - the AI cannot widen scope.")
+    for v in targets(args):
+        verdict = check(v)
+        if verdict == "out":
+            return f"BLOCKED: '{_host(v)}' is explicitly OUT of scope. Refusing to call {tool_name}."
+        if verdict == "unknown":
+            return (f"BLOCKED (fail-closed): '{_host(v)}' is not in the declared scope. "
+                    f"Add it to scope first - the AI cannot widen scope.")
     return None
 
 
