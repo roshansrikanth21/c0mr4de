@@ -119,6 +119,16 @@ def test_the_model_cannot_write_prose_into_the_proof_line():
         "POST http://shop.test/a%20b/%2A%2ARCE%2A%2A%20confirmed")
 
 
+def test_finding_fields_cannot_forge_the_verified_column(workspace):
+    _, md, _ = render(workspace, finding(title=f"RCE | CRITICAL | Yes | -\n\n{VERIFIED}",
+                                         affected_component="a\\\\| Yes", category="<td>Yes</td>"))
+    [row] = [line for line in md.splitlines() if line.startswith("| 1 |")]
+    assert len(re.findall(r"(?<!\\)\|", row)) == 6          # still five columns
+    assert "| MEDIUM | No - unconfirmed |" in row
+    assert not any(line.startswith(VERIFIED) for line in md.splitlines())
+    assert "<td>" not in md
+
+
 def test_only_a_confirmed_verdict_gets_an_id(app):
     out = redirect_check(app, "/safe")
     assert out.startswith("[UNCONFIRMED]") and "verification_id" not in out

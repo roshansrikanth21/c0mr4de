@@ -126,6 +126,14 @@ def _coerce_text(value) -> str:
     return str(value)
 
 
+def _cell(value) -> str:
+    """A model-written value for a heading or table cell: one line, no column break and no HTML tag, so it
+    cannot add cells, rows or a status line of its own (such as a "Yes" under Verified)."""
+    s = " ".join(str(value).split())
+    s = re.sub(r"\\*\|", r"\\|", s)                 # exactly one backslash, so the pipe stays in its cell
+    return re.sub(r"<(?=[A-Za-z/!?])", "< ", s)
+
+
 def _cwe_cell(ids: list[str]) -> str:
     """Markdown for the detail-table CWE row: linked ID plus MITRE name (blank
     name when the index does not know the ID)."""
@@ -177,6 +185,10 @@ def generate_report(
     for f in findings:
         _apply_severity_cap(f)
         f["cwe"] = _cwe.for_finding(f)   # lenient: "CWE-89", 89, list, or the verifier claim
+        for key in ("title", "category", "affected_component", "location", "likelihood",
+                    "cvss_score", "cvss_vector"):
+            if f.get(key):
+                f[key] = _cell(f[key])
     summary = sanitize_text(summary)
     positives = sanitize_text(positives)
     attack_narrative = sanitize_text(attack_narrative)
