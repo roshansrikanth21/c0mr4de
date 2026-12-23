@@ -306,11 +306,14 @@ def test_write_report_also_writes_a_sarif_sibling():
     import json
     from datetime import date
 
+    from c0mr4de import verifier
     from c0mr4de.tools.files import WORKSPACE
     from c0mr4de.tools.report import write_report
 
+    proof = verifier.Verdict("CONFIRMED", "sqli", technique="sqli")   # as verify() records it
+    verifier._record(proof, {"method": "GET", "url": "http://sarif-sibling-test.example/item?id=1"}, "id")
     findings = ('[{"title": "SQLi in id param", "severity": "high", "category": "sqli", '
-                '"description": "id param is injectable.", "verified": true}]')
+                f'"description": "id param is injectable.", "verification_id": "{proof.verification_id}"}}]')
     out = write_report(target="sarif-sibling-test.example", findings_json=findings)
     stem = f"report-sarif-sibling-test.example-{date.today().isoformat()}"
     md, sarif = WORKSPACE / f"{stem}.md", WORKSPACE / f"{stem}.sarif"

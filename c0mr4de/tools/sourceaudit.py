@@ -183,7 +183,8 @@ TOOLS = [
             "candidate-surfacing step - it flags LEADS, it does NOT prove exploitability. "
             "After it returns, read the full functions (read_file), trace the real "
             "input->sink dataflow (it can cross files), check the matching playbook, and "
-            "only then report, marking verified only if you genuinely confirmed the flow. "
+            "only then report. A finding counts as verified only with the verification_id of a "
+            "CONFIRMED verify_finding result. "
             "path is a repo dir (relative or absolute); only= restricts to one class."
         ),
         parameters={

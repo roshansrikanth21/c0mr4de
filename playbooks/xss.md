@@ -35,8 +35,8 @@ tags, alternate events (`onfocus autofocus`, `onanimationend`), SVG/MathML.
 ## Report
 
 PoC = execution proof (controlled callback / `window` flag), not reflection.
-Stored/BXSS High-Critical, reflected Medium-High. `verified: true` only when
-`confirm_xss_exec` fired.
+Stored/BXSS High-Critical, reflected Medium-High. It counts as verified only with the
+`verification_id` from a CONFIRMED `verify_finding(claim=xss)`.
 
 ## Remediation
 

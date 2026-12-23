@@ -201,7 +201,8 @@ REPORTER = AgentProfile(
     playbooks=["report-writing-template.md"],
     system=("You are the REPORTING specialist. Synthesise ONLY the CONFIRMED findings on the shared blackboard "
             "into one professional report. Do not run new scans and do not add unverified leads. Call "
-            "write_report once with every confirmed finding - severity, category, cwe (copy the [CWE-...] IDs shown "
+            "write_report once with every confirmed finding - verification_id (copy it from the finding's verdict; "
+            "without it the finding prints as unverified), severity, category, cwe (copy the [CWE-...] IDs shown "
             "on each confirmed line into the finding's cwe field), reproduction, PoC, impact, remediation. If nothing was confirmed, write a report that says so plainly."),
     tool_names=["write_report", "consult_knowledge"],
 )

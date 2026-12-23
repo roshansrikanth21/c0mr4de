@@ -15,7 +15,7 @@ Most AI security tools hand you a model's opinion. c0mr4de hands you evidence: a
 - **Scope enforced in code.** Out-of-scope hosts are refused. Over MCP, active tools also need operator approval, and the AI can read the scope but never widen it.
 - **Any brain.** Claude, any OpenAI-compatible API, or local models through Ollama. A rotating backend fails over between providers when one hits its limit.
 - **Works inside the tools you use.** Runs as an MCP server for Claude Code, Claude Desktop, Cursor and others, as a CLI, or through its own web UI.
-- **Reports that go somewhere.** Markdown for people, SARIF 2.1.0 for GitHub code scanning. The severity of unverified findings is capped automatically.
+- **Reports that go somewhere.** Markdown for people, SARIF 2.1.0 for GitHub code scanning. A finding is marked verified only against a CONFIRMED result from the verifier, not because the model says so; unverified findings have their severity capped.
 - **Knowledge on tap.** Playbooks, CVE intelligence and an index of public bug-bounty writeups are retrieved when relevant, instead of hoping the model remembers.
 
 ## We test our own features, and publish the losses

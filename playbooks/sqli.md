@@ -42,7 +42,8 @@ Inline comments `UN/**/ION`, case `UnIoN`, hex `0x61`, no-space `UNION(SELECT(..
 ## Report
 PoC = a value you could not otherwise retrieve (`@@version`, a password hash) OR a
 confirmed conditional time delay stated against the measured baseline. Severity
-High-Critical. Mark `verified: true` only when a deterministic check actually fired.
+High-Critical. It counts as verified only with the `verification_id` from a CONFIRMED
+`verify_finding(claim=sqli)`.
 
 ## Remediation
 Parameterized queries / prepared statements (the fix). Least-privilege DB user,

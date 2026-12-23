@@ -10,10 +10,42 @@ from __future__ import annotations
 import json
 from datetime import date
 
+from c0mr4de import cwe as _cwe
 from c0mr4de.reportgen import generate_report
 from c0mr4de.sarifgen import generate_sarif
 from c0mr4de.tools.base import Tool
 from c0mr4de.tools.files import WORKSPACE
+from c0mr4de.verifier import confirmation
+
+
+def _apply_proof(findings: list) -> list[str]:
+    """Decide each finding's `verified` from the verifier's record, never from what the model wrote.
+    Returns one line for each finding that claimed a proof it does not have."""
+    used: set[str] = set()
+    refused = []
+    for f in findings:
+        if not isinstance(f, dict):
+            continue
+        claimed = str(f.pop("verified", "")).lower() == "true"
+        f.pop("verified_by", None)
+        ref = str(f.get("verification_id") or "").strip()
+        proof = confirmation(ref)
+        stated = _cwe.for_finding(f)     # the CWE it names, else that of the claim it names
+        if proof is None:
+            why = "no CONFIRMED verify_finding result has that verification_id" if ref else "no verification_id"
+        elif ref in used:
+            why = "that verification_id already backs another finding"
+        elif proof["cwe"] and not set(stated) <= set(proof["cwe"]):     # no more than what was proven
+            extra = ", ".join(c for c in stated if c not in proof["cwe"])
+            why = f"it proved {', '.join(proof['cwe'])}, not {extra}"
+        else:
+            used.add(ref)
+            f.update(verified=True, verified_by=proof["summary"], cwe=stated or proof["cwe"])
+            continue
+        f["verified"] = False
+        if claimed or ref:
+            refused.append(f"'{f.get('title', 'Untitled')}' ({why})")
+    return refused
 
 
 def write_report(target: str, findings_json: str, summary: str = "", positives: str = "",
@@ -26,17 +58,17 @@ def write_report(target: str, findings_json: str, summary: str = "", positives: 
     references (all strings; cvss_score/cvss_vector/affected_component/likelihood/
     references optional). cwe (optional): the CWE ID(s) the finding proves, e.g.
     "CWE-89" or ["CWE-362", "CWE-367"]; shown in the report and emitted in SARIF. report_type: 'pentest' or 'vulnerability_assessment'.
-    verified (bool, optional): set True ONLY if a deterministic tool actually
-    confirmed this (execution-confirmed XSS, timing/boolean-diff-confirmed SQLi,
-    an HTTP status/response you observed directly, etc.) - not because the model
-    reasoned it was plausible from reading a file or a response body. Omit/False
-    renders as UNVERIFIED in the report, which is the honest default."""
+    verification_id (optional): the id printed with a [CONFIRMED] verify_finding
+    result. It is the only way a finding is marked verified - a `verified` field
+    written by the model is ignored. Without it the finding renders as UNVERIFIED
+    and its severity is capped."""
     try:
         findings = json.loads(findings_json)
     except json.JSONDecodeError as exc:
         return f"ERROR: findings_json is not valid JSON ({exc}). Expected an array of finding objects."
     if not isinstance(findings, list):
         return "ERROR: findings_json must be a JSON array."
+    refused = _apply_proof(findings)
 
     tools_used: list[str] = []
     if tools_used_json:
@@ -67,8 +99,10 @@ def write_report(target: str, findings_json: str, summary: str = "", positives: 
     sarif_filename = f"{stem}.sarif"
     (WORKSPACE / sarif_filename).write_text(generate_sarif(target, findings), encoding="utf-8")
 
+    note = (f". NOT marked verified: {'; '.join(refused)}. Only a CONFIRMED verify_finding result verifies "
+            f"a finding: pass its verification_id" if refused else "")
     return (f"Report written to workspace/{filename} ({len(findings)} findings: {count_line}); "
-            f"SARIF written to workspace/{sarif_filename}")
+            f"SARIF written to workspace/{sarif_filename}{note}")
 
 
 TOOLS = [
@@ -88,11 +122,9 @@ TOOLS = [
             "(mandatory in practice), proof_of_concept (mandatory in practice), impact, remediation, "
             "references (string or list), cwe (the CWE ID(s) the finding proves, e.g. \"CWE-89\" or a list - copy "
             "them from the verifier verdict's cwe: line or the blackboard's [CWE-...] tag; emitted in SARIF), "
-            "verified (bool - set True ONLY when a deterministic tool "
-            "actually confirmed the finding, e.g. confirm_xss_exec fired, a timing/boolean-diff SQLi "
-            "check passed, an HTTP response you observed directly proves it - NOT because the finding "
-            "sounds plausible from reading a file or response body. Default/omitted renders as "
-            "UNVERIFIED in the report; do not mark something verified to make the report look stronger)."
+            "verification_id (copy it from the [CONFIRMED] verify_finding result for THIS finding). It is "
+            "the only way a finding is marked verified: a `verified` field you write is ignored, and "
+            "without the id the finding renders as UNVERIFIED with its severity capped."
         ),
         parameters={
             "type": "object",

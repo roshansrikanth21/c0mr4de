@@ -309,6 +309,8 @@ def generate_report(
         if f.get("verified") is True:
             out.append("**Verification status:** VERIFIED - confirmed by a deterministic tool "
                        "(execution, timing, or response-diff based check), not narrative alone.")
+            if f.get("verified_by"):
+                out += ["", f"**Proof on record:** {f['verified_by']}"]
         else:
             out.append("**Verification status:** UNVERIFIED - based on static or manual analysis; "
                        "not independently confirmed by a deterministic tool. Treat as a lead requiring "

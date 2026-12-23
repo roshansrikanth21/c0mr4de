@@ -40,7 +40,7 @@ def _location(finding: dict, target: str) -> dict:
 def _properties(finding: dict) -> dict:
     props = {}
     for key in ("proof_of_concept", "remediation", "impact", "references",
-                "cvss_score", "cvss_vector", "likelihood", "steps_to_reproduce"):
+                "cvss_score", "cvss_vector", "likelihood", "steps_to_reproduce", "verified_by"):
         val = finding.get(key)
         if val not in (None, "", []):
             props[key] = sanitize_text(val) if isinstance(val, str) else val

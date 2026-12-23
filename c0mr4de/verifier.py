@@ -21,6 +21,7 @@ is read back (the marker absent before, present after).
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 import urllib.parse
@@ -63,6 +64,7 @@ class Verdict:
     reproduction: str = ""
     detail: str = ""
     cwe: list[str] = field(default_factory=list)   # "CWE-n" IDs the claim proves (from cwe_index.yaml)
+    verification_id: str = ""          # set only on a CONFIRMED verdict that verify() put on record
 
     def __post_init__(self) -> None:
         # Lazy import, like the rest of this module. An explicit cwe is normalized
@@ -77,7 +79,7 @@ class Verdict:
     def to_dict(self) -> dict:
         return {"verdict": self.verdict, "claim": self.claim, "technique": self.technique,
                 "evidence": self.evidence, "reproduction": self.reproduction, "detail": self.detail,
-                "cwe": list(self.cwe)}
+                "cwe": list(self.cwe), "verification_id": self.verification_id}
 
     def to_text(self) -> str:
         icon = {"CONFIRMED": "[CONFIRMED]", "UNCONFIRMED": "[UNCONFIRMED]",
@@ -85,6 +87,8 @@ class Verdict:
         out = [f"{icon} claim: {self.claim}" + (f"  technique: {self.technique}" if self.technique else "")]
         if self.cwe:   # its own line: the header line is aggregate.finding_key's identity
             out.append("cwe: " + ", ".join(self.cwe))
+        if self.verification_id:
+            out.append(f"verification_id: {self.verification_id}")
         if self.detail:
             out.append(self.detail)
         if self.evidence:
@@ -1172,10 +1176,49 @@ def _verify_path_traversal(request: dict, point: str, value: str, victim_marker:
                           "name), pass it as victim_marker.")
 
 
+# --- proof on record ---------------------------------------------------------
+
+# Every CONFIRMED verdict this process has produced. write_report marks a finding verified only against
+# one of these, so a model cannot certify its own claim. Memory only: nothing the model can write to
+# (workspace files, notes) can add an entry.
+_CONFIRMED: dict[str, dict] = {}
+
+
+def confirmation(verification_id: str) -> dict | None:
+    """What was proven under this verification_id, or None if nothing was."""
+    return _CONFIRMED.get(str(verification_id or "").strip())
+
+
+def _record(verdict: Verdict, request: dict, point: str) -> None:
+    u = urllib.parse.urlsplit(request["url"])
+    # No query string or login: both can hold secrets. The model writes the path and `point`, so they are
+    # kept to URL and parameter-name characters: it must not be able to put prose into the proof line.
+    path = urllib.parse.quote(u.path, safe="/%:@!$&'+,;=-._~")
+    where = f"{request['method']} {u.scheme}://{u.netloc.rsplit('@', 1)[-1]}{path}"
+    how = f" ({verdict.technique})" if verdict.technique else ""
+    at = f", point '{point}'" if re.fullmatch(r"[\w.:\[\]-]{1,64}", point or "") else ""
+    verdict.verification_id = "v-" + secrets.token_hex(8)
+    _CONFIRMED[verdict.verification_id] = {
+        "cwe": list(verdict.cwe),
+        "summary": f"verify_finding CONFIRMED {verdict.claim}{how} at {where}{at}"}
+
+
 # --- dispatcher -------------------------------------------------------------
 
 
 def verify(claim: str, request: dict, point: str = "", control_request: dict | None = None,
+           field_name: str = "", value: str = "", victim_marker: str = "",
+           concurrency: int = 10, expected_max_success: int = 1,
+           state_request: dict | None = None, state_marker: str = "") -> Verdict:
+    """Run the deterministic check for a claim, and put a proven one on record."""
+    verdict = _route(claim, request, point, control_request, field_name, value, victim_marker,
+                     concurrency, expected_max_success, state_request, state_marker)
+    if verdict.verdict == "CONFIRMED":
+        _record(verdict, request, point)
+    return verdict
+
+
+def _route(claim: str, request: dict, point: str = "", control_request: dict | None = None,
            field_name: str = "", value: str = "", victim_marker: str = "",
            concurrency: int = 10, expected_max_success: int = 1,
            state_request: dict | None = None, state_marker: str = "") -> Verdict:

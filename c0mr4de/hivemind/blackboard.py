@@ -18,6 +18,7 @@ from c0mr4de import cwe as _cwe
 _CWE_LINE = re.compile(r"^\s*cwe:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 _CLAIM = re.compile(r"claim:\s*([\w-]+)", re.IGNORECASE)
 _TECH = re.compile(r"technique:\s*([\w-]+)", re.IGNORECASE)
+_ID_LINE = re.compile(r"^verification_id:.*$", re.MULTILINE)   # differs per run, so not part of identity
 
 
 def _norm(text: str) -> str:
@@ -66,7 +67,7 @@ class Blackboard:
         text = (text or "").strip()
         if not text:
             return False
-        key = _norm(text)[:200]
+        key = _norm(_ID_LINE.sub("", text))[:200]
         with self._lock:
             if key in self._seen:          # dedup across all specialists
                 return False

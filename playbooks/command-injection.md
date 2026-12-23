@@ -34,7 +34,8 @@ Input into a language `eval`/template -> code injection / SSTI (see
 ## Report
 
 PoC = OOB callback or a reliable injected-command time delay vs baseline. Critical
-(RCE as the service account). `verified: true` only on a deterministic hit.
+(RCE as the service account). `verify_finding` has no command-injection claim yet, so the
+report marks it unverified: put the measured proof in the PoC.
 
 ## Remediation
 

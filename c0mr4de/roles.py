@@ -69,8 +69,8 @@ ROLES: dict[str, dict] = {
         "focus": ("You are a source-code auditor. Use audit_source and semgrep_scan to surface candidate "
                   "input->sink flows, then READ the full functions and trace the real dataflow (it can cross "
                   "files) before claiming anything. Every SAST / regex hit is a LEAD - confirm exploitability "
-                  "against the matching playbook, attach a PoC, and mark a finding verified ONLY when you "
-                  "genuinely confirmed the flow."),
+                  "against the matching playbook and attach a PoC. A finding counts as verified only when you "
+                  "pass write_report the verification_id of a CONFIRMED verify_finding result."),
     },
     "osint": {
         "label": "OSINT",

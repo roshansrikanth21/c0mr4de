@@ -106,7 +106,8 @@ TOOLS = [
             "'path' for the URL path - CONFIRMS only if an injected random header comes back as a real header. "
             "Returns CONFIRMED only when a hard signal proves it (timing/OOB/execution/differential/overshoot "
             "count); otherwise UNCONFIRMED or INCONCLUSIVE. A response code or a reflection alone never confirms. "
-            "Use this to check your own findings and to gate anything before it goes in a report."
+            "Use this to check your own findings and to gate anything before it goes in a report. A CONFIRMED "
+            "result carries a verification_id: write_report marks a finding verified only with it."
         ),
         parameters={
             "type": "object",
