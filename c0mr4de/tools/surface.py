@@ -159,18 +159,37 @@ def tlsx_sans(host: str) -> str:
     return f"tlsx: +{n} subdomains from {host} cert SANs (merged). {_stat_tail()}"
 
 
+def _own_hosts(hosts: list[str], domain: str) -> list[str]:
+    """The domain asked about and its subdomains, as far as the scope allows. The surface also holds
+    whatever was imported or found earlier, and being listed there is no permission to send traffic."""
+    from c0mr4de import scope
+    root = scope.host_of(domain)
+
+    def ours(h: str) -> bool:
+        name = scope.host_of(h)
+        return "/" not in h and (name == root or name.endswith("." + root)) and scope.check(h) == "in"
+
+    return [h for h in hosts if root and ours(h)]
+
+
 def dnsx_resolve(domains: str) -> str:
     """Resolve a list of hostnames (comma or newline separated) with dnsx, keep the live
     ones, and merge them into the surface. Run after subfinder/amass/tlsx to prune dead hosts."""
+    from c0mr4de import scope
     items = [d.strip() for d in domains.replace(",", "\n").splitlines() if d.strip()]
     if not items:
         return "give a comma or newline separated list of hostnames to resolve."
+    given = len(items)
+    items = [d for d in items if scope.check(d) == "in"]   # a list argument the tool gate does not read
+    if not items:
+        return f"BLOCKED: none of those {given} names are in scope."
+    skipped = f" {given - len(items)} left out as not in scope." if given > len(items) else ""
     out = _run("dnsx", _DNSX_IMG, ["-silent"], 150, lines=items)
     if isinstance(out, str):
         return out
     live = [l.strip() for l in out[0].splitlines() if l.strip()]
     n = _SURFACE.ingest_subfinder("\n".join(live), source="dnsx")
-    return f"dnsx: {len(live)}/{len(items)} hostnames resolve (live); +{n} merged. {_stat_tail()}"
+    return f"dnsx: {len(live)}/{len(items)} hostnames resolve (live); +{n} merged.{skipped} {_stat_tail()}"
 
 
 def _batch_httpx(hosts: list[str]) -> int:
@@ -234,7 +253,10 @@ def map_attack_surface(domain: str, ports: bool = False, vulns: bool = False) ->
     log.append("amass ok" if a.startswith("amass:") else "amass skipped")
     _SURFACE.host(domain, "seed")
 
-    hosts = list(_SURFACE.hosts)
+    hosts = _own_hosts(list(_SURFACE.hosts), domain)
+    left = len(_SURFACE.hosts) - len(hosts)
+    if left:
+        log.append(f"left alone: {left} host(s) outside {domain} or the scope")
     probed = _batch_httpx(hosts)
     log.append("httpx unavailable" if probed == -1 else f"httpx probed {len(hosts)} hosts (+{probed} live)")
 
@@ -244,7 +266,10 @@ def map_attack_surface(domain: str, ports: bool = False, vulns: bool = False) ->
         log.append("naabu done")
     if vulns:
         from c0mr4de.tools.nuclei import _build_cmd  # reuse its binary/docker resolution
-        live = [e.url for e in _SURFACE.endpoints.values() if (e.status or 0) < 400][:15] or [f"https://{h}" for h in hosts[:15]]
+        from c0mr4de import scope
+        live = [e.url for e in _SURFACE.endpoints.values()
+                if (e.status or 0) < 400 and scope.check(e.url) == "in" and scope.host_of(e.url) in hosts][:15]
+        live = live or [f"https://{h}" for h in hosts[:15]]
         added = 0
         for u in live:
             cmd = _build_cmd(u, "critical,high,medium", "")
