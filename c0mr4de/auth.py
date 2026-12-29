@@ -10,7 +10,8 @@ you scoped it to.
 from __future__ import annotations
 
 import threading
-from urllib.parse import urlparse
+
+from c0mr4de import scope
 
 _lock = threading.Lock()
 # host -> {"cookie": "k=v; k2=v2", "headers": {"Authorization": "Bearer ..."}}
@@ -18,11 +19,9 @@ _store: dict[str, dict] = {}
 
 
 def _norm(host: str) -> str:
-    host = (host or "").strip().lower()
-    if "://" in host:
-        host = urlparse(host).netloc
-    host = host.split("/")[0]
-    return host.split(":")[0]  # strip port - cookies are host-scoped, not port-scoped
+    # no port: cookies are host-scoped, not port-scoped. Read the host the way the scope check does, so
+    # `http://saved.test:80@other.test/` is other.test and gets nothing that was saved for saved.test.
+    return scope.host_of(host)
 
 
 def set_auth(host: str, cookie: str = "", headers: dict | None = None) -> str:

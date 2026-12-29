@@ -14,7 +14,7 @@ _scope = {"in": [], "out": [], "focus": ""}
 _HOSTLIKE = re.compile(r"[\w.:-]+\Z")   # a name or an IP address: no spaces, %, slashes or brackets
 
 
-def _host(url_or_host: str) -> str:
+def host_of(url_or_host: str) -> str:
     """The host in a URL or bare host. `http://ok.com:80@evil.com/` is evil.com, not ok.com."""
     h = (url_or_host or "").strip().lower()
     try:
@@ -26,9 +26,9 @@ def _host(url_or_host: str) -> str:
 def set_scope(in_scope: list[str] | None = None, out_of_scope: list[str] | None = None, focus: str = "") -> str:
     with _lock:
         if in_scope is not None:
-            _scope["in"] = [_host(x) for x in in_scope if x.strip()]
+            _scope["in"] = [host_of(x) for x in in_scope if x.strip()]
         if out_of_scope is not None:
-            _scope["out"] = [_host(x) for x in out_of_scope if x.strip()]
+            _scope["out"] = [host_of(x) for x in out_of_scope if x.strip()]
         if focus:
             _scope["focus"] = focus.strip()
     return brief()
@@ -46,7 +46,7 @@ def _matches(host: str, patterns: list[str]) -> bool:
 def check(url: str) -> str:
     """'out' (explicitly out of scope - block), 'in' (allowed), or 'unknown'."""
     # a backslash is part of the login name to httpx but a slash to a browser: both readings must pass
-    hosts = {_host(url), _host((url or "").replace("\\", "/"))}
+    hosts = {host_of(url), host_of((url or "").replace("\\", "/"))}
     with _lock:
         if any(_matches(h, _scope["out"]) for h in hosts if h):
             return "out"
@@ -121,9 +121,9 @@ def block_tool_args(tool_name: str, args: dict) -> str | None:
     for v in targets(args):
         verdict = check(v)
         if verdict == "out":
-            return f"BLOCKED: '{_host(v)}' is explicitly OUT of scope. Refusing to call {tool_name}."
+            return f"BLOCKED: '{host_of(v)}' is explicitly OUT of scope. Refusing to call {tool_name}."
         if verdict == "unknown":
-            return (f"BLOCKED (fail-closed): '{_host(v)}' is not in the declared scope. "
+            return (f"BLOCKED (fail-closed): '{host_of(v)}' is not in the declared scope. "
                     f"Add it to scope first - the AI cannot widen scope.")
     return None
 

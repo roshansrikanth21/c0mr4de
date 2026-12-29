@@ -32,6 +32,29 @@ def _ensure_page():
     return _page
 
 
+def _send_login_headers(page) -> None:
+    """Add a saved login's headers to the requests that go to its host, redirect hops included.
+    Playwright's extra headers go to every host a page loads from, and headers set with
+    route.continue_ follow a redirect to another host, so this works on each hop itself."""
+    from c0mr4de import auth
+    if getattr(page, "_c0mr4de_login", False):
+        return
+    cdp = page.context.new_cdp_session(page)
+
+    def paused(event: dict) -> None:
+        resume = {"requestId": event["requestId"]}
+        saved = auth.for_url(event["request"]["url"]).get("headers")
+        if saved:
+            names = {k.lower() for k in saved}
+            headers = {k: v for k, v in event["request"]["headers"].items() if k.lower() not in names}
+            resume["headers"] = [{"name": k, "value": str(v)} for k, v in {**headers, **saved}.items()]
+        cdp.send("Fetch.continueRequest", resume)
+
+    cdp.on("Fetch.requestPaused", paused)
+    cdp.send("Fetch.enable")
+    page._c0mr4de_login = True
+
+
 def _guard(fn):
     def wrapper(*a, **k):
         try:
@@ -65,8 +88,8 @@ def browser_navigate(url: str) -> str:
             if cookies:
                 page.context.add_cookies(cookies)
                 authed = "  [authenticated session]"
-        for k, v in a.get("headers", {}).items():
-            page.context.set_extra_http_headers({k: v})
+        if a.get("headers"):
+            _send_login_headers(page)
             authed = "  [authenticated session]"
     resp = page.goto(url, wait_until="domcontentloaded", timeout=20000)
     status = resp.status if resp else "?"
@@ -128,9 +151,9 @@ def confirm_xss_exec(url: str) -> bool:
                             cookies.append({"name": n.strip(), "value": val.strip(), "domain": host, "path": "/"})
                     if cookies:
                         ctx.add_cookies(cookies)
-                if a.get("headers"):
-                    ctx.set_extra_http_headers(a["headers"])
             page = ctx.new_page()
+            if a.get("headers"):
+                _send_login_headers(page)
             page.goto(url, wait_until="domcontentloaded", timeout=12000)
             page.wait_for_timeout(350)
             return bool(page.evaluate(f"() => window.{_XSS_EXEC_FLAG} === 1"))
