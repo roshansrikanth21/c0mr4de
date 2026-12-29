@@ -59,6 +59,14 @@ def test_other_spellings_of_an_excluded_host_are_still_out(url):
     assert scope.check(url) == "out"
 
 
+@pytest.mark.parametrize("url", [
+    "http://167772165/", "http://10.5/", "http://012.0.0.5/", "http://0x0a000005/", "http://[::ffff:10.0.0.5]/"])
+def test_other_spellings_of_an_excluded_address_are_still_out(url):
+    scope.clear_scope()
+    scope.set_scope(out_of_scope=["10.0.0.5"])
+    assert scope.check(url) == "out"
+
+
 @pytest.mark.parametrize("in_scope", [["listed.test"], []])
 def test_a_look_alike_spelling_does_not_open_an_excluded_subdomain(in_scope):
     """The parent is listed, or nothing is, so only the exclusion stands in the way."""

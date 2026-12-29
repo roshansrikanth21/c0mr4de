@@ -5,7 +5,9 @@ the bug-bounty 'rules of engagement' - keeps the agent inside the authorized
 boundary and pointed at the vuln classes you care about."""
 from __future__ import annotations
 
+import ipaddress
 import re
+import socket
 import threading
 from urllib.parse import urlparse
 
@@ -14,19 +16,29 @@ import idna  # installed with httpx
 _lock = threading.Lock()
 _scope = {"in": [], "out": [], "focus": ""}
 _HOSTLIKE = re.compile(r"[\w.:-]+\Z", re.ASCII)   # a name or an IP address: no spaces, %, slashes or brackets
+_NUMERIC_IPV4 = re.compile(r"(?:0x[0-9a-f]*|\d+)(?:\.(?:0x[0-9a-f]*|\d+)){0,3}")
 _SLASHLESS = re.compile(r"^(https?|wss?|ftp):/*", re.I)    # a browser reads http:host as http://host
 _BROWSER_STRIPS = "".join(map(chr, range(33)))
 
 
 def _one_spelling(host: str) -> str:
-    """A browser folds full-width and other look-alike characters (UTS-46): compare what gets
-    connected to, not what was typed."""
+    """A browser folds full-width and other look-alike characters (UTS-46), and 127.1, 2130706433 or
+    ::ffff:127.0.0.1 all reach 127.0.0.1: compare what gets connected to, not what was typed."""
     if not host.isascii():
         try:
             host = idna.encode(host, uts46=True).decode("ascii")
         except idna.IDNAError:
             return host   # stays non-ASCII, so _HOSTLIKE refuses it
-    return host.rstrip(".")
+    host = host.rstrip(".")
+    try:
+        if _NUMERIC_IPV4.fullmatch(host):
+            return socket.inet_ntoa(socket.inet_aton(host))
+        if ":" in host:
+            ip = ipaddress.ip_address(host)
+            return str(getattr(ip, "ipv4_mapped", None) or ip)
+    except (OSError, ValueError):
+        pass
+    return host
 
 
 def host_of(url_or_host: str) -> str:
