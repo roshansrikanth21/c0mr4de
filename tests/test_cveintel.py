@@ -75,7 +75,7 @@ def test_cve_lookup_needs_product():
 
 def test_cve_for_surface_uses_local_kev(monkeypatch):
     from c0mr4de.tools import surface
-    surface._SURFACE = surface.AttackSurface()                      # clean slate
+    monkeypatch.setattr(surface, "_SURFACE", surface.AttackSurface())   # clean slate, put back afterwards
     surface._SURFACE.add_endpoint("http://t/", status=200,
                                   tech=["Apache HTTP Server 2.4.49", "jQuery 1.12.4"],
                                   webserver="Apache", source="test")
@@ -91,7 +91,7 @@ def test_cve_for_surface_uses_local_kev(monkeypatch):
 
 def test_cve_for_surface_empty_surface(monkeypatch):
     from c0mr4de.tools import surface
-    surface._SURFACE = surface.AttackSurface()
+    monkeypatch.setattr(surface, "_SURFACE", surface.AttackSurface())
     assert "Run recon first" in C.cve_for_surface()
 
 
