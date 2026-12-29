@@ -14,6 +14,8 @@ import idna  # installed with httpx
 _lock = threading.Lock()
 _scope = {"in": [], "out": [], "focus": ""}
 _HOSTLIKE = re.compile(r"[\w.:-]+\Z", re.ASCII)   # a name or an IP address: no spaces, %, slashes or brackets
+_SLASHLESS = re.compile(r"^(https?|wss?|ftp):/*", re.I)    # a browser reads http:host as http://host
+_BROWSER_STRIPS = "".join(map(chr, range(33)))
 
 
 def _one_spelling(host: str) -> str:
@@ -34,6 +36,13 @@ def host_of(url_or_host: str) -> str:
         return _one_spelling(urlparse(h if "://" in h else "//" + h).hostname or "")
     except ValueError:
         return ""
+
+
+def _readings(url: str) -> set[str]:
+    """The host each client would connect to. A backslash is part of the login name to httpx but a slash
+    to a browser, which also needs no slashes after http:."""
+    browser = re.sub(r"[\t\r\n]", "", url or "").strip(_BROWSER_STRIPS).replace("\\", "/")
+    return {host_of(url), host_of(_SLASHLESS.sub(r"\1://", browser))}
 
 
 def set_scope(in_scope: list[str] | None = None, out_of_scope: list[str] | None = None, focus: str = "") -> str:
@@ -58,8 +67,7 @@ def _matches(host: str, patterns: list[str]) -> bool:
 
 def check(url: str) -> str:
     """'out' (explicitly out of scope - block), 'in' (allowed), or 'unknown'."""
-    # a backslash is part of the login name to httpx but a slash to a browser: both readings must pass
-    hosts = {host_of(url), host_of((url or "").replace("\\", "/"))}
+    hosts = _readings(url)   # every reading has to pass
     with _lock:
         if any(_matches(h, _scope["out"]) for h in hosts if h):
             return "out"

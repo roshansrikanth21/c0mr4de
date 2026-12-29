@@ -51,6 +51,9 @@ def test_the_userinfo_trick_really_does_reach_the_other_host():
     "http://\uff42ank.test/",     # full-width b: a browser folds it to bank.test
     "http://ban\u00adk.test/",    # soft hyphen: dropped
     "http://bank\u3002test/",     # ideographic full stop: a dot
+    "http:bank.test",             # a browser needs no slashes after http:
+    "https:/bank.test/x",
+    "ht\ttp:bank.test",
 ])
 def test_other_spellings_of_an_excluded_host_are_still_out(url):
     assert scope.check(url) == "out"
