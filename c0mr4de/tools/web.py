@@ -7,12 +7,12 @@ import base64
 import html as _html
 import json
 import re
-import shlex
 import urllib.parse
 
 import httpx
 
 from c0mr4de import auth
+from c0mr4de.tools import scanflags
 from c0mr4de.tools.base import Tool
 from c0mr4de.tools.recon import _run_in_kali
 
@@ -210,11 +210,15 @@ def tamper_jwt(token: str, field: str, value: str) -> str:
 
 
 def sqlmap(url: str, extra_flags: str = "--batch --level=2") -> str:
-    return _run_in_kali(f"sqlmap -u {shlex.quote(url)} {extra_flags}")
+    try:
+        args = scanflags.sqlmap(extra_flags)
+    except scanflags.FlagError as exc:
+        return f"REFUSED: {exc}. {scanflags.RULE}"
+    return _run_in_kali(["sqlmap", "-u", url, *args])
 
 
 def nikto(url: str) -> str:
-    return _run_in_kali(f"nikto -h {shlex.quote(url)}")
+    return _run_in_kali(["nikto", "-h", url])
 
 
 TOOLS = [
@@ -267,7 +271,9 @@ DOCKER_TOOLS = [
         description="Test a URL for SQL injection.",
         parameters={
             "type": "object",
-            "properties": {"url": {"type": "string"}, "extra_flags": {"type": "string"}},
+            "properties": {"url": {"type": "string"},
+                           "extra_flags": {"type": "string", "description": "sqlmap flags that tune the test of this URL "
+                                           "(--level, --risk, --data, -p, --dbs, --dump ...). Default: --batch --level=2"}},
             "required": ["url"],
         },
         fn=sqlmap,

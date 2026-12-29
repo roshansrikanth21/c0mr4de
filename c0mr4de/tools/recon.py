@@ -5,44 +5,55 @@ from __future__ import annotations
 import shlex
 import subprocess
 
+from c0mr4de.tools import scanflags
 from c0mr4de.tools.base import Tool
 
 _TIMEOUT = 180
 
 
-def _run_in_kali(cmd: str) -> str:
-    from c0mr4de.tools.dockerutil import ADD_HOST, docker_target, kali
-    image, tools = kali()
-    binary = cmd.split()[0]
-    if binary not in tools:
+def _run_in_kali(args: list[str]) -> str:
+    """Run a scanner from the Kali image. Arguments go as a list: no shell ever reads them."""
+    from c0mr4de.tools.dockerutil import kali, kali_cmd
+    binary = args[0]
+    full = kali_cmd(binary, args[1:])
+    if full is None:
+        image, _ = kali()
         why = f"{binary} is not in the Kali image ({image})" if image else "no Kali Docker image found, or Docker is not running"
         return f"ERROR: {why}. Use probe / fuzz_paths / http_request instead, or set C0MR4DE_KALI_IMAGE."
-    full = ["docker", "run", "--rm", "--pull=never", *ADD_HOST, "--entrypoint", "sh", image, "-c", docker_target(cmd)]
     try:
         result = subprocess.run(full, capture_output=True, text=True, timeout=_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return f"TIMEOUT after {_TIMEOUT}s running: {cmd}"
+        return f"TIMEOUT after {_TIMEOUT}s running: {shlex.join(args)}"
     except FileNotFoundError:
         return "ERROR: docker not found on PATH."
     output = result.stdout + result.stderr
     return output[:8000] if output else "(no output)"
 
 
+_NOT_A_TARGET = "REFUSED: a target cannot start with '-', the scanner would read it as a flag."
+
+
 def nmap(target: str, flags: str = "-sV -T4 --top-ports 100") -> str:
-    return _run_in_kali(f"nmap {flags} {shlex.quote(target)}")
+    try:
+        args = scanflags.nmap(flags)
+    except scanflags.FlagError as exc:
+        return f"REFUSED: {exc}. {scanflags.RULE}"
+    if target.startswith("-"):
+        return _NOT_A_TARGET
+    return _run_in_kali(["nmap", *args, target])
 
 
 def gobuster_dir(url: str, wordlist: str = "/usr/share/wordlists/dirb/common.txt", extensions: str = "") -> str:
-    ext_flag = f"-x {shlex.quote(extensions)}" if extensions else ""
-    return _run_in_kali(f"gobuster dir -u {shlex.quote(url)} -w {shlex.quote(wordlist)} {ext_flag} -q")
+    ext_flag = ["-x", extensions] if extensions else []
+    return _run_in_kali(["gobuster", "dir", "-u", url, "-w", wordlist, *ext_flag, "-q"])
 
 
 def ffuf(url_with_fuzz: str, wordlist: str = "/usr/share/wordlists/dirb/common.txt") -> str:
-    return _run_in_kali(f"ffuf -u {shlex.quote(url_with_fuzz)} -w {shlex.quote(wordlist)} -mc all -s")
+    return _run_in_kali(["ffuf", "-u", url_with_fuzz, "-w", wordlist, "-mc", "all", "-s"])
 
 
 def whatweb(url: str) -> str:
-    return _run_in_kali(f"whatweb {shlex.quote(url)}")
+    return _run_in_kali(["whatweb", url])
 
 
 TOOLS = [
@@ -53,7 +64,8 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "target": {"type": "string", "description": "IP or hostname"},
-                "flags": {"type": "string", "description": "nmap flags, default is a fast top-100 version scan"},
+                "flags": {"type": "string", "description": "nmap flags: scan type, ports, timing, --script by name. "
+                                                           "Default is a fast top-100 version scan"},
             },
             "required": ["target"],
         },
