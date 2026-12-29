@@ -1,9 +1,11 @@
 """Scanner flags come from the model: no shell reads them, and they cannot add targets, relays, code or files."""
+import json
 import subprocess
 
 import pytest
 
-from c0mr4de.tools import dockerutil, recon, web
+from c0mr4de.mcp import gate
+from c0mr4de.tools import dockerutil, recon, recon_stack, web
 
 
 @pytest.fixture
@@ -84,4 +86,14 @@ def test_ordinary_sqlmap_flags_pass_through(ran, flags, args):
 
 def test_a_target_that_reads_as_a_flag_is_refused(ran):
     assert recon.nmap("-iL/etc/hosts").startswith("REFUSED")
+    assert recon.whatweb("-i/etc/hosts").startswith("REFUSED")
+    assert recon_stack.reconftw("a.test", mode="-l/etc/hosts").startswith("REFUSED")
     assert ran == []
+
+
+def test_the_approval_receipt_shows_the_flags(tmp_path, monkeypatch):
+    monkeypatch.setattr(gate, "_DIR", tmp_path)
+    monkeypatch.setattr(gate, "_LOG", tmp_path / "_audit.log")
+    aid = gate.request("sqlmap", {"url": "http://a.test/?id=1", "extra_flags": "--batch --dump"})
+    target = json.loads((tmp_path / f"{aid}.json").read_text(encoding="utf-8"))["target"]
+    assert target == "http://a.test/?id=1  flags: --batch --dump"

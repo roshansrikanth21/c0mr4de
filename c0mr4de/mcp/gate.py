@@ -93,6 +93,9 @@ def request(tool: str, args: dict) -> str:
     now = time.time()
     aid = _args_hash(tool, args) + format(int(now) % 100000, "05d")
     target = ", ".join(dict.fromkeys(scope.targets(args)))   # also hosts inside raw requests
+    flags = " ".join(str(args[k]) for k in ("flags", "extra_flags", "mode") if (args or {}).get(k))
+    if flags:
+        target += f"  flags: {flags}"
     _rec_path(aid).write_text(json.dumps({
         "id": aid, "tool": tool, "args_hash": _args_hash(tool, args),
         "args_preview": {k: args.get(k) for k in _TARGET_KEYS if args.get(k)},

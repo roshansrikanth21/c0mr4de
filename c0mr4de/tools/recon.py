@@ -53,6 +53,8 @@ def ffuf(url_with_fuzz: str, wordlist: str = "/usr/share/wordlists/dirb/common.t
 
 
 def whatweb(url: str) -> str:
+    if url.startswith("-"):
+        return _NOT_A_TARGET
     return _run_in_kali(["whatweb", url])
 
 

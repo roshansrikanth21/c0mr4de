@@ -27,6 +27,8 @@ def _reconftw_script() -> Path | None:
 def reconftw(domain: str, mode: str = "-s") -> str:
     """mode: -s subdomains only (fast), -r full recon (slow), -w web only.
     Defaults to -s so it doesn't run for hours unless asked."""
+    if mode not in ("-s", "-r", "-w"):
+        return "REFUSED: mode is -s, -r or -w."
     script = _reconftw_script()
     if script is None:
         return (
