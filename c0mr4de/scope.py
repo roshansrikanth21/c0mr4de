@@ -17,6 +17,7 @@ _lock = threading.Lock()
 _scope = {"in": [], "out": [], "focus": ""}
 _HOSTLIKE = re.compile(r"[\w.:-]+\Z", re.ASCII)   # a name or an IP address: no spaces, %, slashes or brackets
 _NUMERIC_IPV4 = re.compile(r"(?:0x[0-9a-f]*|\d+)(?:\.(?:0x[0-9a-f]*|\d+)){0,3}")
+_NETWORK = re.compile(r"[^/\\]+/\d+|[\d.-]*-[\d.-]*")    # host/16 or 10.0.0.1-50: many hosts to a port scanner
 _SLASHLESS = re.compile(r"^(https?|wss?|ftp):/*", re.I)    # a browser reads http:host as http://host
 _BROWSER_STRIPS = "".join(map(chr, range(33)))
 
@@ -57,6 +58,10 @@ def _readings(url: str) -> set[str]:
     return {host_of(url), host_of(_SLASHLESS.sub(r"\1://", browser))}
 
 
+def is_network(value: str) -> bool:
+    return bool(_NETWORK.fullmatch((value or "").strip()))
+
+
 def set_scope(in_scope: list[str] | None = None, out_of_scope: list[str] | None = None, focus: str = "") -> str:
     with _lock:
         if in_scope is not None:
@@ -85,6 +90,8 @@ def check(url: str) -> str:
             return "out"
         if not all(_HOSTLIKE.match(h) for h in hosts):
             return "unknown"  # one reading is not a host at all: fail closed
+        if (_scope["in"] or _scope["out"]) and is_network(url):
+            return "unknown"  # the scope lists single hosts and this names many
         if _scope["in"] and not all(_matches(h, _scope["in"]) for h in hosts):
             return "unknown"  # scope defined but host not listed
         return "in"  # listed, or no scope set -> nothing blocked
@@ -155,6 +162,9 @@ def block_tool_args(tool_name: str, args: dict) -> str | None:
         verdict = check(v)
         if verdict == "out":
             return f"BLOCKED: '{host_of(v)}' is explicitly OUT of scope. Refusing to call {tool_name}."
+        if verdict == "unknown" and is_network(v):
+            return (f"BLOCKED (fail-closed): '{v}' is a network range and the scope lists single hosts. "
+                    f"Name one host.")
         if verdict == "unknown":
             return (f"BLOCKED (fail-closed): '{host_of(v)}' is not in the declared scope. "
                     f"Add it to scope first - the AI cannot widen scope.")

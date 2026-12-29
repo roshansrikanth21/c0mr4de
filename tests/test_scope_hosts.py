@@ -82,3 +82,15 @@ def test_an_international_name_matches_its_punycode():
     scope.set_scope(in_scope=["m\u00fcnchen.test"])
     assert scope.check("https://xn--mnchen-3ya.test/") == "in"
     assert scope.check("https://M\u00fcnchen.test/") == "in"
+
+
+@pytest.mark.parametrize("target", ["listed.test/16", "10.0.0.0/8", "10.0.0.1-254", "192.168.1.-"])
+def test_a_network_range_is_not_a_listed_host(target):
+    scope.set_scope(in_scope=["listed.test", "10.0.0.0", "10.0.0.1", "192.168.1.1"])
+    assert scope.check(target) == "unknown"
+    assert "network range" in scope.block_tool_args("nmap", {"target": target})
+
+
+def test_network_ranges_stay_allowed_with_no_scope():
+    scope.clear_scope()
+    assert scope.check("10.0.0.0/24") == "in"
