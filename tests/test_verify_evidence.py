@@ -4,6 +4,7 @@ import base64
 import http.server
 import json
 import threading
+import time
 import urllib.parse
 
 import pytest
@@ -48,6 +49,21 @@ class App(http.server.BaseHTTPRequestHandler):
         elif path == "/redeem/unlimited":          # no limit at all: a bug, but not a race
             shop.redeemed.append("SAVE10")
             body = {"message": "coupon applied"}
+        elif path == "/redeem/quiet":              # one step, and the same reply whether applied or refused
+            with shop.lock:
+                if not shop.redeemed:
+                    shop.redeemed.append("SAVE10")
+            body = {"message": "request received"}
+        elif path == "/redeem/busy":               # locked; a refusal during the write reads unlike a later one
+            with shop.lock:
+                win = not shop.redeemed
+                if win:
+                    shop.redeemed.append("SAVE10")
+                    shop.busy_until = time.time() + 0.7
+            msg = "coupon applied" if win else "please wait" if time.time() < shop.busy_until else "coupon already used"
+            if win:
+                time.sleep(0.7)
+            body = {"message": msg}
         elif path == "/history":
             body = {"redeemed": [{"code": c} for c in shop.redeemed]}
         elif path == "/history/verbose":           # names the code twice per redemption
@@ -69,6 +85,15 @@ class App(http.server.BaseHTTPRequestHandler):
             charged = int(q["price"]) * 3
             shop.orders.append(charged)
             body = {"submitted_price": q["price"], "charged": charged}
+        elif path == "/cart/formatting":           # charges its own price, prints yours back reformatted
+            price = int(q["price"])
+            body = {"charged": 100, "shown": [
+                f"{price:,}.00", f"{price:,}".replace(",", " "), f"{price:,}.00".translate(str.maketrans(",.", ".,")),
+                f"${price / 100:,.2f}", f"Total: ${price * 100:,}"]}
+        elif path == "/account/safe":              # only the caller's record; prints the asked id, grouped
+            body = {"heading": f"Account {int(q['id']):,}", "profile": OWN}
+        elif path == "/account/leaky":
+            body = {"heading": f"Account {int(q['id']):,}", "profile": VICTIM if q["id"] == "1000" else OWN}
         elif path == "/orders":
             body = {"orders": [{"charged": c} for c in shop.orders]}
         elif path == "/profile/safe":              # only ever the caller's own record
@@ -158,6 +183,18 @@ def test_race_marker_named_twice_per_action_does_not_confirm(base):
     assert v.verdict == "INCONCLUSIVE" and "more than once" in v.detail, v.to_text()
 
 
+def test_race_uniform_replies_and_a_doubled_marker_do_not_confirm(base):
+    v = race(base, "/redeem/quiet", history="/history/verbose")
+    assert v.verdict == "INCONCLUSIVE" and "by hand" in v.detail, v.to_text()
+    assert shop.redeemed == ["SAVE10"]
+
+
+def test_race_refusals_in_two_wordings_and_a_doubled_marker_do_not_confirm(base):
+    v = race(base, "/redeem/busy", history="/history/verbose")
+    assert v.verdict == "INCONCLUSIVE" and "worded differently" in v.detail, v.to_text()
+    assert shop.redeemed == ["SAVE10"]
+
+
 @pytest.mark.parametrize("kw", [{"state_marker": "SAVE10"}, {"state_request": "history"}])
 def test_race_half_a_state_check_sends_nothing(base, kw):
     if "state_request" in kw:
@@ -187,6 +224,13 @@ def test_business_logic_echo_alone_never_confirms(base, endpoint):
 @pytest.mark.parametrize("marker", ['"submitted_price": "7"', "submitted_price", "charged"])
 def test_business_logic_reply_marker_that_is_only_the_input_does_not_confirm(base, marker):
     assert tamper(base, "/cart/safe", marker).verdict == "INCONCLUSIVE"
+
+
+@pytest.mark.parametrize("marker", ["1,000.00", "1 000", "1.000,00", "$10.00", "Total: $100,000"])
+def test_business_logic_reformatted_echo_does_not_confirm(base, marker):
+    v = verifier.verify("business_logic", get(base, "/cart/formatting?price=100"), point="price", value="1000",
+                        state_marker=marker)
+    assert v.verdict == "INCONCLUSIVE" and "your own input" in v.to_text(), v.to_text()
 
 
 def test_business_logic_value_worked_out_by_the_server_confirms(base):
@@ -254,6 +298,21 @@ def test_idor_with_a_control_that_returns_nothing_is_inconclusive(base):
     assert v.verdict == "INCONCLUSIVE", v.to_text()
 
 
+def account(base, endpoint, marker):
+    return verifier.verify("idor", get(base, endpoint + "?id=1000"), victim_marker=marker,
+                           control_request=get(base, endpoint + "?id=1002"))
+
+
+@pytest.mark.parametrize("marker", ["1,000", "Account 1,000"])
+def test_idor_reformatted_id_never_confirms(base, marker):
+    v = account(base, "/account/safe", marker)
+    assert v.verdict == "INCONCLUSIVE", v.to_text()
+
+
+def test_idor_datum_without_the_asked_id_still_confirms(base):
+    assert account(base, "/account/leaky", VICTIM["phone"]).verdict == "CONFIRMED"
+
+
 @pytest.mark.parametrize("request_", [
     {"url": "http://t/p?email=victim%40x.example"},
     {"url": "http://t/p?email=victim%2540x.example"},                        # encoded twice
@@ -273,6 +332,13 @@ def test_what_the_request_did_not_carry_is_not_claimed():
                "body": '{"email": "me@x.example"}'}
     assert not verifier._from_request("victim@x.example", request)
     assert not verifier._from_request("22 Fake Street", request)
+    assert not verifier._from_request("22 Fake Street", {**request, "url": "http://t/p?id=22"})
+    assert not verifier._from_request("4,500.00", request)
+
+
+def test_a_long_list_of_numbers_in_the_request_is_read_without_failing():
+    request = {"url": "http://t/p", "headers": {}, "body": "[" + ", ".join(["7"] * 9000) + "," + "9" * 9000 + "]"}
+    assert not verifier._from_request("4,500.00", request)
 
 
 # --- path_traversal ----------------------------------------------------------

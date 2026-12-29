@@ -506,9 +506,49 @@ def _record_like(status: int, body: str) -> bool:
     return True
 
 
+# a number as a page prints it: 1000, 1,000.00, 1.000,00, 1 000
+_NUMBER = r"\d(?:[\d.,'\u2019\u00a0\u202f ]{0,30}\d)?"
+_CLIENT_HEADERS = ("user-agent", "accept", "sec-", "connection", "content-length")   # version numbers, not ids
+
+
+def _numbers(text: str) -> set[int]:
+    """The numbers in `text` as bare digits, with and without reading separators as part of the number."""
+    found = re.findall(_NUMBER, text) + re.findall(r"\d{1,30}(?:\.\d{1,30})?", text)
+    return {int(re.sub(r"\D", "", n)) for n in found}
+
+
+def _same_number(a: int, b: int) -> bool:
+    """Equal however many decimals were printed: 1000, 1,000.00 and (in cents) 10.00 are one number."""
+    low, high = sorted((a, b))
+    return low > 0 and high in (low, low * 10, low * 100) or low == high
+
+
+def _sent_numbers(request: dict, *also_sent: str) -> set[int]:
+    url = urllib.parse.urlsplit(request["url"])
+    parts = [url.path, url.query, request["body"] or "", *also_sent]
+    parts += [str(v) for k, v in request["headers"].items() if not k.lower().startswith(_CLIENT_HEADERS)]
+    return set().union(*(_numbers(urllib.parse.unquote_plus(str(p))) for p in parts))
+
+
+def _label_with_our_number(marker: str, sent: set[int], control_text: str, control_sent: set[int]) -> bool:
+    """True if `marker` is a label around a number we sent and the control reply has the same label around the
+    number the control sent: "Account 1,000" for id=1000 and "Account 1,002" for id=1002 is an echo."""
+    ours = [any(_same_number(n, s) for n in _numbers(m) for s in sent) for m in re.findall(_NUMBER, marker)]
+    if not any(ours):
+        return False
+    pattern = f"({_NUMBER})".join(re.escape(part) for part in re.split(_NUMBER, marker))
+    return any(mine and any(_same_number(n, s) for n in _numbers(shown) for s in control_sent)
+               for found in re.finditer(pattern, control_text) for mine, shown in zip(ours, found.groups()))
+
+
 def _from_request(text: str, request: dict, *also_sent: str) -> bool:
     """True if we sent `text` ourselves, so a reply carrying it may only be repeating it. Reads the URL, headers
-    and body (plus `also_sent`) through percent, JSON and base64 encoding, ignoring case."""
+    and body (plus `also_sent`) through percent, JSON and base64 encoding, ignoring case. A bare number or
+    amount counts however it is formatted."""
+    if re.search(r"\d", text) and not re.search(r"[^\W\d_]", text):
+        sent = _sent_numbers(request, *also_sent)
+        if any(_same_number(n, s) for n in _numbers(text) for s in sent):
+            return True
     body = request["body"] or ""
     blobs = [request["url"], body, *request["headers"].values(), *also_sent]
     try:
@@ -588,6 +628,10 @@ def _verify_access_control(request: dict, control_request: dict | None, victim_m
         if victim_marker in cr.text:
             return unproven("but it is in your own control response too",
                             "The marker is not discriminating. Choose one unique to the victim's object.")
+        if _label_with_our_number(victim_marker, _sent_numbers(request), cr.text, _sent_numbers(control_request)):
+            return unproven("but your control reply shows the same text with your own id in it, so it only repeats "
+                            "the id that was asked for",
+                            "Use a datum of the victim's that is not the id (phone, address, full name).")
         return Verdict("CONFIRMED", "idor", technique="victim-marker differential",
                        evidence=[found, "it is ABSENT from your own control response and was not in your request",
                                  "your session read data belonging to the other user"],
@@ -771,6 +815,7 @@ def _verify_race_condition(request: dict, concurrency: int = 10, expected_max_su
     request on its own must then add none - otherwise there is no limit to race, or
     the marker counts attempts. Kept to a modest default burst size
     (playbooks/race-conditions.md: 'enough to prove it, not to disrupt')."""
+    from collections import Counter
     from concurrent.futures import ThreadPoolExecutor
     if (state_request is not None) != bool(state_marker):
         return Verdict("ERROR", "race_condition",
@@ -842,13 +887,24 @@ def _verify_race_condition(request: dict, concurrency: int = 10, expected_max_su
         return unproven("Either nothing limits this action at all (report a missing limit, not a race) or the marker "
                         f"counts attempts rather than applied actions. {by_hand}")
     rejected = _reply_shape(extra_status, extra_text)
-    accepted = sum(1 for s, t in results
-                   if s is not None and _record_like(s, t) and _reply_shape(s, t) != rejected)
-    if 0 < accepted <= expected_max_success:
+    shapes = Counter(_reply_shape(s, t) for s, t in results if s is not None and _record_like(s, t))
+    shapes.pop(rejected, None)
+    accepted = sum(shapes.values())
+    if not accepted:
+        evidence.append("every burst reply looks the same as the rejected follow-up")
+        return unproven("The replies do not tell applied from refused, and the marker may appear more than once for "
+                        f"each applied action, so the count alone proves nothing. {by_hand}")
+    if accepted <= expected_max_success:
         evidence.append(f"only {accepted} burst reply differs from a rejection" if accepted == 1 else
                         f"only {accepted} burst replies differ from a rejection")
         return unproven("The marker probably appears more than once for each applied action. Count the records by "
                         "hand, or pick a marker that appears once per action.")
+    gained = after - before     # once per action means as many success replies as marks, bar replies that got lost
+    if not any(size <= gained <= size + errors for size in (accepted, *shapes.values())):
+        evidence.append(f"the state gained {gained}, but no group of burst replies has that size: "
+                        f"{sorted(shapes.values(), reverse=True)}")
+        return unproven("Some burst replies may be refusals worded differently, and the marker may appear more than "
+                        f"once for each applied action. {by_hand}")
     evidence.append("one more request on its own added nothing: the limit holds one at a time, not all at once")
     return Verdict(
         "CONFIRMED", "race_condition", technique="concurrent request burst", evidence=evidence,
@@ -957,7 +1013,8 @@ def _verify_business_logic(request: dict, point: str, value: str, state_request:
     if state_marker:
         if state_marker not in tampered.text or state_marker in base.text:
             why = f"marker {state_marker!r} is not something only the tampered reply shows"
-        elif _has_value(state_marker, value) or _from_request(state_marker, request, value):
+        elif (_has_value(state_marker, value) or _from_request(state_marker, request, value)
+              or _label_with_our_number(state_marker, _numbers(value), base.text, _numbers(orig))):
             why = f"marker {state_marker!r} is your own input coming back, not something the server worked out"
         else:
             return Verdict(
