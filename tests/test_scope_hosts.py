@@ -45,3 +45,29 @@ def test_the_userinfo_trick_really_does_reach_the_other_host():
     """Why the cases above matter: this is where the HTTP client would connect."""
     assert httpx.URL("http://listed.test:80@evil.test/").host == "evil.test"
     assert httpx.URL("http://listed.test\\@evil.test/").host == "evil.test"
+
+
+@pytest.mark.parametrize("url", [
+    "http://\uff42ank.test/",     # full-width b: a browser folds it to bank.test
+    "http://ban\u00adk.test/",    # soft hyphen: dropped
+    "http://bank\u3002test/",     # ideographic full stop: a dot
+])
+def test_other_spellings_of_an_excluded_host_are_still_out(url):
+    assert scope.check(url) == "out"
+
+
+@pytest.mark.parametrize("in_scope", [["listed.test"], []])
+def test_a_look_alike_spelling_does_not_open_an_excluded_subdomain(in_scope):
+    """The parent is listed, or nothing is, so only the exclusion stands in the way."""
+    scope.clear_scope()
+    scope.set_scope(in_scope=in_scope, out_of_scope=["admin.listed.test"])
+    for url in ("http://\uff41dmin.listed.test/", "http://ad\u00admin.listed.test/", "http://admin\u3002listed.test/"):
+        assert scope.check(url) == "out"
+        assert scope.block_tool_args("browser_navigate", {"url": url})
+
+
+def test_an_international_name_matches_its_punycode():
+    scope.clear_scope()
+    scope.set_scope(in_scope=["m\u00fcnchen.test"])
+    assert scope.check("https://xn--mnchen-3ya.test/") == "in"
+    assert scope.check("https://M\u00fcnchen.test/") == "in"

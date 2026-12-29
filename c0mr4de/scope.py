@@ -9,16 +9,29 @@ import re
 import threading
 from urllib.parse import urlparse
 
+import idna  # installed with httpx
+
 _lock = threading.Lock()
 _scope = {"in": [], "out": [], "focus": ""}
-_HOSTLIKE = re.compile(r"[\w.:-]+\Z")   # a name or an IP address: no spaces, %, slashes or brackets
+_HOSTLIKE = re.compile(r"[\w.:-]+\Z", re.ASCII)   # a name or an IP address: no spaces, %, slashes or brackets
+
+
+def _one_spelling(host: str) -> str:
+    """A browser folds full-width and other look-alike characters (UTS-46): compare what gets
+    connected to, not what was typed."""
+    if not host.isascii():
+        try:
+            host = idna.encode(host, uts46=True).decode("ascii")
+        except idna.IDNAError:
+            return host   # stays non-ASCII, so _HOSTLIKE refuses it
+    return host.rstrip(".")
 
 
 def host_of(url_or_host: str) -> str:
     """The host in a URL or bare host. `http://ok.com:80@evil.com/` is evil.com, not ok.com."""
     h = (url_or_host or "").strip().lower()
     try:
-        return (urlparse(h if "://" in h else "//" + h).hostname or "").rstrip(".")
+        return _one_spelling(urlparse(h if "://" in h else "//" + h).hostname or "")
     except ValueError:
         return ""
 
