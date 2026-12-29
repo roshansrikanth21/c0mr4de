@@ -41,7 +41,7 @@ def test_the_scanner_is_run_directly_and_the_target_stays_one_argument(ran, call
     "-sV; id", "-sV $(id)", "-sV other.test", "-p 80 other.test", "-iL /etc/hosts", "-iR 5", "-sI zombie.test",
     "-b ftp.test", "-D 10.0.0.9", "--proxies http://other.test", "-proxies http://other.test", "--prox http://other.test",
     "--script /tmp/x.nse", "--script broadcast", "--script targets-sniffer", "--script all", "--script b*",
-    "--script safe", "--script discovery", "--script default,safe", "--script vuln", "--script dos", "--script default,intrusive", "--script=discovery,http-title",
+    "--script safe", "--script discovery", "--script default,safe", "--script vuln,safe", "--script dos", "--script default,intrusive", "--script=discovery,http-title",
     "--script-args http.host=other.test", "-oN /tmp/x", "--datadir /tmp", "--resume x", "-sV '"])
 def test_nmap_refuses_flags_that_are_not_about_the_named_target(ran, flags):
     assert recon.nmap("a.test", flags).startswith("REFUSED")
@@ -64,6 +64,8 @@ def test_sqlmap_refuses_flags_that_are_not_about_the_named_url(ran, flags):
     ("-sV -sC -p 22,80", ["-sV", "-sC", "-p", "22,80"]),
     ("-p- -Pn -A", ["-p-", "-Pn", "-A"]),
     ("--script default,http-vuln-*", ["--script", "default,http-vuln-*"]),
+    ("--script default,vuln", ["--script", "default,(vuln and not (broadcast or external))"]),
+    ("--script=vuln", ["--script=(vuln and not (broadcast or external))"]),
     ("--script=http-title,smb-* -oX -", ["--script=http-title,smb-*", "-oX", "-"])])
 def test_ordinary_nmap_flags_pass_through(ran, flags, args):
     recon.nmap("a.test", flags)

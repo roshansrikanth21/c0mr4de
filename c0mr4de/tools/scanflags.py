@@ -14,8 +14,8 @@ _N = r"\d{1,6}"
 _TIME = r"\d{1,6}(\.\d{1,3})?(ms|s|m|h)?"
 _PORTS = r"[\d,\-TUS:]+"
 # a script or category name, or a name-* wildcard; never a file path, and nothing that adds targets.
-# These five categories include broadcast-* scripts, which reach past the named target: name scripts instead.
-_SCRIPT = r"(?!(all|broadcast|external|targets)(-|,|$)|(safe|discovery|vuln|dos|intrusive)(,|$))[a-z0-9]+(-[a-z0-9]+)*(-\*)?"
+# These categories include scripts that reach past the named target: name scripts instead.
+_SCRIPT = r"(?!(all|broadcast|external|targets)(-|,|$)|(safe|discovery|dos|intrusive)(,|$))[a-z0-9]+(-[a-z0-9]+)*(-\*)?"
 _TEXT = r"(?s).+"
 
 _NMAP_SWITCHES = frozenset("""
@@ -96,7 +96,18 @@ def _check(flags: str, switches: frozenset, joined: str, options: dict[str, str]
 
 
 def nmap(flags: str) -> list[str]:
-    return _check(flags, _NMAP_SWITCHES, _NMAP_JOINED, _NMAP_OPTIONS)
+    out = _check(flags, _NMAP_SWITCHES, _NMAP_JOINED, _NMAP_OPTIONS)
+    for i, word in enumerate(out):
+        if word.startswith("--script="):
+            out[i] = "--script=" + _on_target(word.partition("=")[2])
+        elif word == "--script":
+            out[i + 1] = _on_target(out[i + 1])
+    return out
+
+
+def _on_target(scripts: str) -> str:
+    """The vuln category without its few scripts that broadcast or ask a third party (vulners)."""
+    return ",".join("(vuln and not (broadcast or external))" if s == "vuln" else s for s in scripts.split(","))
 
 
 def sqlmap(flags: str) -> list[str]:
