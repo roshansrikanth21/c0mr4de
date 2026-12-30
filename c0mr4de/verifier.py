@@ -507,21 +507,33 @@ def _record_like(status: int, body: str) -> bool:
     return True
 
 
-# a number as a page prints it: 1000, 1,000.00, 1.000,00, 1 000
-_NUMBER = r"\d(?:[\d.,'\u2019\u00a0\u202f ]{0,30}\d)?"
+# a number as a page prints it: 1000, 1,000.00, 1.000,00, 1 000 (but "1000 2" and "1000, 2" are two)
+_NUMBER = r"\d{1,30}(?:(?:[.,'\u2019\u00a0\u202f]| (?=\d{3}(?!\d)))\d{1,30}){0,10}"
+_PLAIN_NUMBER = r"\d{1,30}(?:\.\d{1,30})?"
 _CLIENT_HEADERS = ("user-agent", "accept", "sec-", "connection", "content-length")   # version numbers, not ids
+
+
+def _digits(number: str) -> str:
+    return re.sub(r"\D", "", number)
 
 
 def _numbers(text: str) -> set[int]:
     """The numbers in `text` as bare digits, with and without reading separators as part of the number."""
-    found = re.findall(_NUMBER, text) + re.findall(r"\d{1,30}(?:\.\d{1,30})?", text)
-    return {int(re.sub(r"\D", "", n)) for n in found}
+    return {int(_digits(n)) for n in re.findall(_NUMBER, text) + re.findall(_PLAIN_NUMBER, text)}
 
 
-def _same_number(a: int, b: int) -> bool:
-    """Equal however many decimals were printed: 1000, 1,000.00 and (in cents) 10.00 are one number."""
-    low, high = sorted((a, b))
-    return low > 0 and high in (low, low * 10, low * 100) or low == high
+def _same_number(shown: str, sent: int) -> bool:
+    """Equal however many decimals were printed: 1000, 1,000.00 and (in cents) 10.00 are one number. 0100 is only 100."""
+    low, high = sorted((int(_digits(shown)), sent))
+    return low == high or low > 0 and high in (low * 10, low * 100) and not re.match(r"0\d", shown)
+
+
+def _is_ours(shown: str, sent: set[int]) -> bool:
+    """True if numbers we sent make up at least half of the digits in `shown`: the 1 of /api/v1 does not make the
+    phone number +1 555 0100 ours."""
+    return bool(_digits(shown)) and any(
+        2 * sum(len(_digits(n)) for n in re.findall(pattern, shown) if any(_same_number(n, s) for s in sent))
+        >= len(_digits(shown)) for pattern in (_NUMBER, _PLAIN_NUMBER))
 
 
 def _sent_numbers(request: dict, *also_sent: str) -> set[int]:
@@ -532,15 +544,14 @@ def _sent_numbers(request: dict, *also_sent: str) -> set[int]:
 
 
 def _label_with_our_number(marker: str, sent: set[int], control_text: str, control_sent: set[int]) -> bool:
-    """True if `marker` is a label around a number we sent and the control reply has the same label around the
-    number the control sent: "Account 1,000" for id=1000 and "Account 1,002" for id=1002 is an echo."""
+    """True if the control reply has `marker` too, except that a number we sent is the number the control sent:
+    "Account 1,000" for id=1000 and "Account 1,002" for id=1002 is an echo. Any other difference is real data."""
     marker, control_text = html.unescape(marker), html.unescape(control_text)   # 1&nbsp;000 is 1 000
-    ours = [any(_same_number(n, s) for n in _numbers(m) for s in sent) for m in re.findall(_NUMBER, marker)]
-    if not any(ours):
-        return False
+    numbers = re.findall(_NUMBER, marker)
     pattern = f"({_NUMBER})".join(re.escape(part) for part in re.split(_NUMBER, marker))
-    return any(mine and any(_same_number(n, s) for n in _numbers(shown) for s in control_sent)
-               for found in re.finditer(pattern, control_text) for mine, shown in zip(ours, found.groups()))
+    return any(all(mine == shown or _is_ours(mine, sent) and _is_ours(shown, control_sent)
+                   for mine, shown in zip(numbers, found.groups()))
+               for found in re.finditer(pattern, control_text))
 
 
 def _from_request(text: str, request: dict, *also_sent: str) -> bool:
@@ -548,10 +559,8 @@ def _from_request(text: str, request: dict, *also_sent: str) -> bool:
     and body (plus `also_sent`) through percent, JSON and base64 encoding, ignoring case. A bare number or
     amount counts however it is formatted."""
     shown = html.unescape(text)
-    if re.search(r"\d", shown) and not re.search(r"[^\W\d_]", shown):
-        sent = _sent_numbers(request, *also_sent)
-        if any(_same_number(n, s) for n in _numbers(shown) for s in sent):
-            return True
+    if not re.search(r"[^\W\d_]", shown) and _is_ours(shown, _sent_numbers(request, *also_sent)):
+        return True
     body = request["body"] or ""
     blobs = [request["url"], body, *request["headers"].values(), *also_sent]
     try:
@@ -804,7 +813,7 @@ def _verify_jwt(request: dict, field_name: str, value: str) -> Verdict:
 
 def _reply_shape(status, text: str) -> tuple:
     """A reply with ids, timestamps and counters blanked, so that two rejections compare equal."""
-    return status, re.sub(r"\w*\d\w*", "#", text or "")
+    return status, re.sub(r"[\w-]*\d[\w-]*", "#", text or "")
 
 
 def _verify_race_condition(request: dict, concurrency: int = 10, expected_max_success: int = 1,
@@ -903,8 +912,10 @@ def _verify_race_condition(request: dict, concurrency: int = 10, expected_max_su
         return unproven("The marker probably appears more than once for each applied action. Count the records by "
                         "hand, or pick a marker that appears once per action.")
     gained = after - before     # once per action means as many success replies as marks, bar replies that got lost
-    if not any(size <= gained <= size + errors for size in (accepted, *shapes.values())):
-        evidence.append(f"the state gained {gained}, but no group of burst replies has that size: "
+    # a group small enough to be all the limit allows may be the only success, marked several times
+    if min(shapes.values()) <= expected_max_success or not any(
+            size <= gained <= size + errors for size in (accepted, *shapes.values())):
+        evidence.append(f"the state gained {gained}; burst replies unlike a rejection, grouped by wording: "
                         f"{sorted(shapes.values(), reverse=True)}")
         return unproven("Some burst replies may be refusals worded differently, and the marker may appear more than "
                         f"once for each applied action. {by_hand}")
@@ -1017,7 +1028,7 @@ def _verify_business_logic(request: dict, point: str, value: str, state_request:
         if state_marker not in tampered.text or state_marker in base.text:
             why = f"marker {state_marker!r} is not something only the tampered reply shows"
         elif (_has_value(state_marker, value) or _from_request(state_marker, request, value)
-              or _label_with_our_number(state_marker, _numbers(value), base.text, _numbers(orig))):
+              or _is_ours(html.unescape(state_marker), _numbers(value))):
             why = f"marker {state_marker!r} is your own input coming back, not something the server worked out"
         else:
             return Verdict(

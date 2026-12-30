@@ -64,6 +64,20 @@ class App(http.server.BaseHTTPRequestHandler):
             if win:
                 time.sleep(0.7)
             body = {"message": msg}
+        elif path == "/redeem/one-busy":           # locked; exactly one refusal is worded unlike the others
+            with shop.lock:
+                shop.attempts.append("SAVE10")
+                turn = len(shop.attempts)
+                if turn == 1:
+                    shop.redeemed.append("SAVE10")
+            body = {"message": {1: "coupon applied", 2: "please wait"}.get(turn, "coupon already used")}
+        elif path == "/redeem/racy-reference":     # racy; every success has a reference of its own
+            if shop.redeemed:
+                body = {"message": "coupon already used"}
+            else:
+                turn = shop.all_checked.wait()
+                shop.redeemed.append("SAVE10")
+                body = {"message": "coupon applied", "reference": f"7F3A-{chr(65 + turn) * 4}-{chr(65 + turn) * 4}"}
         elif path == "/history":
             body = {"redeemed": [{"code": c} for c in shop.redeemed]}
         elif path == "/history/verbose":           # names the code twice per redemption
@@ -91,12 +105,22 @@ class App(http.server.BaseHTTPRequestHandler):
                 f"{price:,}.00", f"{price:,}".replace(",", " "), f"{price:,}.00".translate(str.maketrans(",.", ".,")),
                 f"${price / 100:,.2f}", f"Total: ${price * 100:,}",
                 f"{price:,}".replace(",", "&nbsp;"), f"Sum {price:,}".replace(",", "&#160;")]}
+        elif path == "/cart/refusing":             # charges its own price and says which one it refused
+            price = int(q["price"])
+            body = {"charged": 100}
+            if price != 100:
+                body["note"] = f"We cannot accept -${-price}.00 ({price * 100} cents, {price * 3 / 10:.1f} would be 30%)"
         elif path == "/account/safe":              # only the caller's record; prints the asked id, grouped
             body = {"heading": f"Account {int(q['id']):,}", "profile": OWN}
         elif path == "/account/html":              # the same, with an HTML entity between the groups
             body = {"heading": f"Account {int(q['id']):,}".replace(",", "&nbsp;"), "profile": OWN}
         elif path == "/account/leaky":
             body = {"heading": f"Account {int(q['id']):,}", "profile": VICTIM if q["id"] == "1000" else OWN}
+        elif path == "/api/v1/people":             # any record, no ownership check
+            body = {"card": "Phone +1 555 0100, born 1990-01-12. Account 1,000, opened 2024-03-05" if q["id"] == "1000"
+                    else "Phone +1 555 0199, born 1988-07-30. Account 1,002, opened 2023-05-06"}
+        elif path == "/account/counted":           # only the caller's record; the asked id among other numbers
+            body = {"heading": f"Account {int(q['id']):,} of 5,000, page {q['id']}, 2 results", "profile": OWN}
         elif path == "/orders":
             body = {"orders": [{"charged": c} for c in shop.orders]}
         elif path == "/profile/safe":              # only ever the caller's own record
@@ -198,6 +222,17 @@ def test_race_refusals_in_two_wordings_and_a_doubled_marker_do_not_confirm(base)
     assert shop.redeemed == ["SAVE10"]
 
 
+def test_race_one_odd_refusal_and_a_doubled_marker_do_not_confirm(base):
+    v = race(base, "/redeem/one-busy", history="/history/verbose")
+    assert v.verdict == "INCONCLUSIVE" and "worded differently" in v.detail, v.to_text()
+    assert shop.redeemed == ["SAVE10"]
+
+
+def test_race_confirms_although_every_success_has_its_own_reference(base):
+    v = race(base, "/redeem/racy-reference")
+    assert v.verdict == "CONFIRMED", v.to_text()
+
+
 @pytest.mark.parametrize("kw", [{"state_marker": "SAVE10"}, {"state_request": "history"}])
 def test_race_half_a_state_check_sends_nothing(base, kw):
     if "state_request" in kw:
@@ -233,6 +268,13 @@ def test_business_logic_reply_marker_that_is_only_the_input_does_not_confirm(bas
                                     "1&nbsp;000", "Sum 1&#160;000"])
 def test_business_logic_reformatted_echo_does_not_confirm(base, marker):
     v = verifier.verify("business_logic", get(base, "/cart/formatting?price=100"), point="price", value="1000",
+                        state_marker=marker)
+    assert v.verdict == "INCONCLUSIVE" and "your own input" in v.to_text(), v.to_text()
+
+
+@pytest.mark.parametrize("marker", ["accept -$5.00", "-500 cents"])
+def test_business_logic_negative_amount_printed_back_does_not_confirm(base, marker):
+    v = verifier.verify("business_logic", get(base, "/cart/refusing?price=100"), point="price", value="-5",
                         state_marker=marker)
     assert v.verdict == "INCONCLUSIVE" and "your own input" in v.to_text(), v.to_text()
 
@@ -317,6 +359,19 @@ def test_idor_reformatted_id_never_confirms(base, marker):
 def test_idor_id_reformatted_with_an_html_entity_never_confirms(base, marker):
     v = account(base, "/account/html", marker)
     assert v.verdict == "INCONCLUSIVE", v.to_text()
+
+
+@pytest.mark.parametrize("marker", ["Account 1,000 of 5,000", "page 1000"])
+def test_idor_asked_id_next_to_another_number_never_confirms(base, marker):
+    v = account(base, "/account/counted", marker)
+    assert v.verdict == "INCONCLUSIVE", v.to_text()
+
+
+@pytest.mark.parametrize("marker", ["+1 555 0100", "Phone +1 555 0100", "1990-01-12", "born 1990-01-12",
+                                    "Account 1,000, opened 2024-03-05"])
+def test_idor_datum_confirms_although_the_request_has_one_of_its_digits(base, marker):   # the 1 of /api/v1
+    v = account(base, "/api/v1/people", marker)
+    assert v.verdict == "CONFIRMED", v.to_text()
 
 
 def test_idor_datum_without_the_asked_id_still_confirms(base):
