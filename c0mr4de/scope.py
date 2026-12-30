@@ -17,6 +17,7 @@ _lock = threading.Lock()
 _scope = {"in": [], "out": [], "focus": ""}
 _HOSTLIKE = re.compile(r"[\w.:-]+\Z", re.ASCII)   # a name or an IP address: no spaces, %, slashes or brackets
 _NUMERIC_IPV4 = re.compile(r"(?:0x[0-9a-f]*|\d+)(?:\.(?:0x[0-9a-f]*|\d+)){0,3}")
+_LEADING_ZEROS = re.compile(r"\b0+(?=\d)")
 _NETWORK = re.compile(r"[^/\\]+/\d+|[\d.-]*-[\d.-]*")    # host/16 or 10.0.0.1-50: many hosts to a port scanner
 _SLASHLESS = re.compile(r"^(https?|wss?|ftp):/*", re.I)    # a browser reads http:host as http://host
 _BROWSER_STRIPS = "".join(map(chr, range(33)))
@@ -42,20 +43,27 @@ def _one_spelling(host: str) -> str:
     return host
 
 
-def host_of(url_or_host: str) -> str:
-    """The host in a URL or bare host. `http://ok.com:80@evil.com/` is evil.com, not ok.com."""
+def _typed_host(url_or_host: str) -> str:
     h = (url_or_host or "").strip().lower()
     try:
-        return _one_spelling(urlparse(h if "://" in h else "//" + h).hostname or "")
+        return urlparse(h if "://" in h else "//" + h).hostname or ""
     except ValueError:
         return ""
 
 
+def host_of(url_or_host: str) -> str:
+    """The host in a URL or bare host. `http://ok.com:80@evil.com/` is evil.com, not ok.com."""
+    return _one_spelling(_typed_host(url_or_host))
+
+
 def _readings(url: str) -> set[str]:
     """The host each client would connect to. A backslash is part of the login name to httpx but a slash
-    to a browser, which also needs no slashes after http:."""
+    to a browser, which also needs no slashes after http:. nmap scans 10.0.0.5 for 010.0.0.5, where the
+    others read octal and connect to 8.0.0.5."""
     browser = re.sub(r"[\t\r\n]", "", url or "").strip(_BROWSER_STRIPS).replace("\\", "/")
-    return {host_of(url), host_of(_SLASHLESS.sub(r"\1://", browser))}
+    typed = {_typed_host(url), _typed_host(_SLASHLESS.sub(r"\1://", browser))}
+    typed |= {_LEADING_ZEROS.sub("", h) for h in typed if _NUMERIC_IPV4.fullmatch(h.rstrip("."))}
+    return {_one_spelling(h) for h in typed}
 
 
 def is_network(value: str) -> bool:

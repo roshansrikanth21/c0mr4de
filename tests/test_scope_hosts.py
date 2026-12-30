@@ -67,6 +67,22 @@ def test_other_spellings_of_an_excluded_address_are_still_out(url):
     assert scope.check(url) == "out"
 
 
+@pytest.mark.parametrize("target, in_scope, out_of_scope, verdict", [
+    ("010.0.0.5", ["8.0.0.5"], [], "unknown"),
+    ("010.0.0.5", ["10.0.0.5"], [], "unknown"),
+    ("010.0.0.5", [], ["10.0.0.5"], "out"),
+    ("010.0.0.5", [], ["8.0.0.5"], "out"),
+    ("08.0.0.1", [], ["8.0.0.1"], "out"),
+    ("http://010.0.0.5/", ["8.0.0.5"], [], "unknown"),
+    ("010.0.0.5", ["8.0.0.5", "10.0.0.5"], [], "in"),
+])
+def test_leading_zeros_have_to_pass_both_ways_they_are_read(target, in_scope, out_of_scope, verdict):
+    """nmap scans 10.0.0.5 for 010.0.0.5, a browser opens 8.0.0.5."""
+    scope.clear_scope()
+    scope.set_scope(in_scope=in_scope, out_of_scope=out_of_scope)
+    assert scope.check(target) == verdict
+
+
 @pytest.mark.parametrize("in_scope", [["listed.test"], []])
 def test_a_look_alike_spelling_does_not_open_an_excluded_subdomain(in_scope):
     """The parent is listed, or nothing is, so only the exclusion stands in the way."""
