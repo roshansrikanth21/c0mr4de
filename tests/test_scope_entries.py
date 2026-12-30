@@ -31,6 +31,7 @@ def no_scope():
     ("10.x", "10.1.2.3"), ("192.168.*.1", "http://192.168.7.1/"), ("10.0.x.5", "10.0.3.5"), ("10.0.0.1*", "10.0.0.17"),
     ("x.x.x.x", "10.0.0.7"), ("x.x.*.*", "10.0.0.7"),
     ("*.admin.*", "admin.shop.test"), ("*.admin.*", "http://a.admin.shop.test/"),
+    ("staging", "staging.shop.test"), ("staging", "http://a.staging.shop.test/"), ("dc01:445", "dc01.shop.test"),
     ("10.0.0.1-50", "10.0.0.50"), ("10.0.0.5:8443", "10.0.0.5"), ("https://10.0.0.5:8443/2024", "10.0.0.5"),
     ("10.0.0.1-10.0.0.50", "http://10.0.0.1/"), ("10.0.0.200 - 10.0.1.20", "10.0.1.3"),
     ("10.0.0.1\u201310.0.0.50", "10.0.0.9"),   # the dash a web page prints
@@ -51,12 +52,18 @@ def test_an_exclusion_covers_what_it_says(entry, target, in_scope):
     ("10.0.0.0/8", "11.0.0.1"), ("10.0.0.1-50", "10.0.0.51"), ("10.0.0.1-50", "10.0.0.0"),
     ("10.0.0.0/8", "http://10.0.0.1.shop.test/"), ("10.0.0.*", "http://10.0.1.0/"), ("2001:db8::/32", "10.0.0.1"),
     ("2001:db8::1", "http://[2001:db8::2]/"), ("2001:db8::1", "2001:db8::2"),
+    ("staging", "mystaging.shop.test"), ("staging", "staging-2.shop.test"), ("*.*.shop.test", "a.shop.test"),
     ("*.admin.*", "myadmin.shop.test"), ("*.admin.*", "admin"), ("*.10.*", "10.shop.test"),
     ("10.*", "203.0.10.5"), ("10.*", "http://10.shop.test/"), ("192.168.*.1", "192.168.7.10"),
 ])
 def test_an_exclusion_covers_nothing_more(entry, target):
     scope.set_scope(out_of_scope=[entry])
     assert scope.check(target) == "in"
+
+
+def test_an_excluded_word_leaves_a_name_that_is_listed_alone():
+    scope.set_scope(in_scope=["*.shop.test", "db.lab.test"], out_of_scope=["db"])
+    assert [scope.check(h) for h in ("db.lab.test", "db.shop.test", "db")] == ["in", "out", "out"]
 
 
 def test_an_excluded_wildcard_covers_the_bare_name_unless_that_is_listed():
@@ -96,6 +103,8 @@ UNREADABLE = [
     "10.x.y.z", "10.0.0.n", "10.0.0.any", "192.168.*.1-50", "192.168.0-5.*", "172.16-31.x.x", "10.0.1.x-10.0.5.x",
     "10.0.0.1..10.0.0.50", "10.0.0.1_50", "fd00:*", "2001.*", "192.268.*", "192.168\uff0exx",
     "10.0.0.0/24:443", "10.0.0.0/8#internal", "10.0.0.0/24-10.0.9.0/24", "10.0.xx.yy", "10.0.0.nnn", "10.0.1.xxx-10.0.5.xxx",
+    "10.a.b.*", "192.168.a.*", "10.any.any.any", "172.16.any.any", "192.168.001.*", "10.0.0.0/24/tcp", "_admin.a.test_",
+    "http://10.0.0.0/24#lab",
     # more than one entry, or an entry and a remark
     "10.0.0.0/8 (internal)", "fd00::/8 (internal)", "fe80::/10;", "10.0.0.0/24;10.0.1.0/24", "10.0.0.1 10.0.0.2",
     "10.0.0.1 to 10.0.0.9", "a.test b.test", "a.test\nb.test", "a.test\tDomain", "a.test - b.test", "a.test:443 b.test:443",
@@ -123,13 +132,16 @@ def test_a_text_where_a_list_belongs_is_not_read_letter_by_letter():
 
 
 @pytest.mark.parametrize("entry, host", [
-    ("10.shop.test", "10.shop.test"), ("163.com", "163.com"), ("10.0.0.1.nip.io", "10.0.0.1.nip.io"), ("a.b.c.test", "a.b.c.test"),
+    ("10.shop.test", "10.shop.test"), ("163.example", "163.example"), ("10.0.0.1.dns.example", "10.0.0.1.dns.example"),
+    ("0.pool.shop.test", "0.pool.shop.test"), ("shop.test/2fa", "shop.test"), ("api.shop.test/1.1/users", "api.shop.test"),
+    ("http://10.0.0.5/1.php", "10.0.0.5"), ("a.b.c.test", "a.b.c.test"),
     ("db:5432", "db"), ("a", "a"), ("xn--bcher-kva.example", "b\u00fccher.example"), ("a_b.shop.test", "a_b.shop.test"),
     ("https://api.shop.test/2/", "api.shop.test"), ("https://api.shop.test/1.1/", "api.shop.test"),
     ("1.2.3-4.shop.test", "1.2.3-4.shop.test"), ("http://10.0.0.5/1/users", "10.0.0.5"),
     ("http://10.0.0.5/2024", "10.0.0.5"), ("https://shop.test:8443/a/24", "shop.test"), ("**.shop.test", "a.b.shop.test"),
 ])
 def test_an_ordinary_entry_is_still_read(entry, host):
+    assert scope.check(host) == "in"
     scope.set_scope(in_scope=[entry])
     assert scope.check(host) == "in" and scope.check("other.example") == "unknown"
     scope.clear_scope()

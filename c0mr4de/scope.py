@@ -23,11 +23,13 @@ _LEADING_ZEROS = re.compile(r"\b0+(?=\d)")
 _NETWORK = re.compile(r"[^/\\]+/\d+|[\d.-]*-[\d.-]*|as\d+|[\da-f.]*:[\da-f.]*:[\da-f.:-]*", re.I)
 # a scope entry: [scheme://]host[:port][/path], and nothing in it that could be a second entry or a remark
 _ENTRY = re.compile(r"([a-z][a-z\d+-]*://)?(\[[\da-f:.]+\]|[^\s:/?#@%,;|\\\[\]]+)(:[\d*]+)?(/(?!/|.*://)[^\s,;|]*)?")
-_ENTRY_MASK = re.compile(r"/\d{1,3}(?!\d|/\w)")   # a network we can't read: shop.test/24, 10.0.0.x/24, 10.0.0.0/24:443
-# a host name, * allowed. Not AS15169, and nothing that is meant as addresses: 10.x.y.z, 10.0.xx.yy, 192.168.0-5.*
+_ENTRY_MASK = re.compile(r"/\d{1,3}(?!\d)")
+# a host name, * allowed. Not AS15169, and nothing that is meant as addresses: 10.x.y.z, 10.a.*, 172.16.any.any, 10.0.0.any
 _LABEL = r"[\w*](?:[\w*-]*[\w*])?"
-_ENTRY_NAME = re.compile(rf"(?!asn?\d+\Z|https?\Z|\d+(?:\.[\dnxyz*-]+){{2}}\.(?:[^.]+\Z|[\dnxyz*]+-\d))(?=.*[a-z]|[*.]+\Z)"
-                         rf"{_LABEL}(?:(?:\.{_LABEL})*\.(?:[a-z][\w*-]*[\w*]|\*(?:[\w*-]*[\w*])?))?", re.ASCII)
+_ENTRY_NAME = re.compile(
+    r"(?!asn?\d+\Z|https?\Z|\d+\..*\.\*\Z|\d+(?:\.\d+)?(\.[^.]+)\1{1,2}\Z"
+    r"|\d+(?:\.(?:[\dnxyz*-]+|[a-z])){2}\.(?:[^.]+\Z|[\dnxyz*]+-\d))(?=.*[a-z]|[*.]+\Z)"
+    rf"{_LABEL}(?:(?:\.{_LABEL})*\.(?:[a-z][\w*-]*[a-z\d*]|\*(?:[\w*-]*[\w*])?))?", re.ASCII)
 # addresses with a wildcard: 192.168.*.1, 10.0.0.x, 10.*, x.x.x.x
 _ENTRY_IPS = re.compile(r"(?=.*\d|([x*]+\.){3})(?=.*[x*])[\dx*]+(\.[\dx*]+){1,3}", re.ASCII)
 _SLASHLESS = re.compile(r"^(https?|wss?|ftp):/*", re.I)    # a browser reads http:host as http://host
@@ -120,14 +122,16 @@ def _entry(text, any_star: bool) -> str:
         return dashed
     scheme, host, port, path = parts.groups("") if (parts := _ENTRY.fullmatch(entry)) else ("", "", "", "")
     host = host.strip("[]")
-    network = not port and _ENTRY_MASK.match(path)
+    network = not port and _ENTRY_MASK.match(path)       # 10.0.0.x/24 or shop.test/24 is one we can't read, but
+    is_url = scheme, bool(re.match("[^#]*[a-z]", path))      # https://shop.test/24 and shop.test/2fa are pages
     if _ip(host) or _ENTRY_IPS.fullmatch(host):
-        clear = not network and (_ip(host) or any_star and all(int(n) < 256 for n in re.findall(r"\d+", host)))
+        clear = not (network and not all(is_url)) and (
+            _ip(host) or any_star and all(_ip("0.0.0." + n) for n in re.findall(r"\d+", host)))
         host = host.replace("x", "*")
     else:
         front, star, rest = ("*" + host if host.startswith(".") else host).rpartition("*.")
         host = front + star + _one_spelling(rest)
-        clear = (_ENTRY_NAME.fullmatch(host) and not _ENTRY_IPS.fullmatch(host) and (scheme or not network)
+        clear = (_ENTRY_NAME.fullmatch(host) and not _ENTRY_IPS.fullmatch(host) and not (network and not any(is_url))
                  and (any_star or "*" not in host.removeprefix("*."))
                  and not re.fullmatch(r"[\da-f]{1,4}:\*", host + port))   # fd00:* is meant as IPv6
     if not clear:
@@ -161,20 +165,22 @@ def clear_scope() -> None:
         _scope.update({"in": [], "out": [], "focus": ""})
 
 
-def _covers(entry: str, host: str, apex: bool = False) -> bool:
-    """With `apex`, *.example.com covers example.com too."""
+def _covers(entry: str, host: str, implied: bool = False) -> bool:
+    """`implied` adds what an exclusion means without saying it: *.example.com is example.com too, and the word
+    staging is also staging.example.com."""
     if span := _span(entry):
         ip = _ip(host)
         return ip is not None and ip.version == span[0].version and span[0] <= ip <= span[1]
     if _ENTRY_IPS.fullmatch(entry):
         return _ip(host) is not None and fnmatchcase(host, entry)
-    return (fnmatchcase("." + host, "*." + entry)   # a name covers its subdomains too
-            or apex and entry.startswith("*.") and fnmatchcase(host, entry[2:]))
+    name = "." + host
+    return fnmatchcase(name, "*." + entry) or implied and (   # a name covers its subdomains too
+        re.match(r"\*\.[^*]", entry) and fnmatchcase(host, entry[2:]) or "." not in entry and fnmatchcase(name, f"*.{entry}.*"))
 
 
 def _excluded(host: str) -> bool:
-    """*.example.com also shuts out example.com itself, unless that exact name is listed as in scope."""
-    return any(_covers(e, host, apex=host not in _scope["in"]) for e in _scope["out"])
+    """Exclusions win, except that an implied one gives way to that exact name in the in-scope list."""
+    return any(_covers(e, host, implied=host not in _scope["in"]) for e in _scope["out"])
 
 
 def check(url: str) -> str:
