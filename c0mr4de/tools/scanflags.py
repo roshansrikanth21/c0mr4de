@@ -14,8 +14,10 @@ _N = r"\d{1,6}"
 _TIME = r"\d{1,6}(\.\d{1,3})?(ms|s|m|h)?"
 _PORTS = r"[\d,\-TUS:]+"
 # a script or category name, or a name-* wildcard; never a file path, and nothing that adds targets.
-# These categories include scripts that reach past the named target: name scripts instead.
-_SCRIPT = r"(?!(all|broadcast|external|targets)(-|,|$)|(safe|discovery|dos|intrusive)(,|$))[a-z0-9]+(-[a-z0-9]+)*(-\*)?"
+# Refused by first word: scripts that multicast, sniff or probe the local network whatever the target is.
+# Refused as categories, because they include such scripts: safe, discovery, dos, intrusive. Name scripts instead.
+_SCRIPT = (r"(?!(all|broadcast|external|targets|eap|ipv6|knx|llmnr|lltd|mrinfo|mtrace|url)(-|,|$)"
+           r"|(safe|discovery|dos|intrusive)(,|$))[a-z0-9]+(-[a-z0-9]+)*(-\*)?")
 _TEXT = r"(?s).+"
 
 _NMAP_SWITCHES = frozenset("""

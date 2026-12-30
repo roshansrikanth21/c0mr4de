@@ -48,6 +48,16 @@ def test_nmap_refuses_flags_that_are_not_about_the_named_target(ran, flags):
     assert ran == []
 
 
+@pytest.mark.parametrize("form", ["--script {}", "--script={}", "--script default,{}", "--script={},http-title"])
+@pytest.mark.parametrize("name", [
+    "url-snarf", "url-*", "lltd-discovery", "llmnr-resolve", "mrinfo", "mtrace", "eap-info", "eap-*",
+    "ipv6-multicast-mld-list", "ipv6-ra-flood", "ipv6-*", "knx-gateway-discover", "knx-*", "targets-*",
+    "Url-snarf", "ALL", "Broadcast", "Safe", "Discovery", "*", "m*", "*-snarf", "url-snarf.nse", "+url-snarf"])
+def test_nmap_refuses_scripts_that_ignore_the_named_target(ran, form, name):
+    assert recon.nmap("a.test", form.format(name)).startswith("REFUSED")
+    assert ran == []
+
+
 @pytest.mark.parametrize("flags", [
     "; id", "-uhttp://other.test/", "-u http://other.test/", "--url=http://other.test/", "--os-shell", "--os-sh",
     "--file-read=/etc/passwd", "--eval 'import os'", "--alert id", "--tamper=/tmp/x.py", "--proxy http://other.test:8080",
@@ -66,6 +76,8 @@ def test_sqlmap_refuses_flags_that_are_not_about_the_named_url(ran, flags):
     ("--script default,http-vuln-*", ["--script", "default,http-vuln-*"]),
     ("--script default,vuln", ["--script", "default,(vuln and not (broadcast or external))"]),
     ("--script=vuln", ["--script=(vuln and not (broadcast or external))"]),
+    ("--script http-title", ["--script", "http-title"]),
+    ("--script=ssl-enum-ciphers,ms-sql-info", ["--script=ssl-enum-ciphers,ms-sql-info"]),
     ("--script=http-title,smb-* -oX -", ["--script=http-title,smb-*", "-oX", "-"])])
 def test_ordinary_nmap_flags_pass_through(ran, flags, args):
     recon.nmap("a.test", flags)
