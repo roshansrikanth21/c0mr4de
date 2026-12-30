@@ -167,8 +167,8 @@ def _own_hosts(hosts: list[str], domain: str) -> list[str]:
     root = scope.host_of(domain)
 
     def ours(h: str) -> bool:
-        name = scope.host_of(h)
-        return "/" not in h and (name == root or name.endswith("." + root)) and scope.check(h) == "in"
+        return ("/" not in h and scope.check(h) == "in"
+                and all(name == root or name.endswith("." + root) for name in scope.readings(h)))
 
     return [h for h in hosts if root and ours(h)]
 
@@ -269,7 +269,7 @@ def map_attack_surface(domain: str, ports: bool = False, vulns: bool = False) ->
         from c0mr4de.tools.nuclei import _build_cmd  # reuse its binary/docker resolution
         from c0mr4de import scope
         live = [e.url for e in _SURFACE.endpoints.values()
-                if (e.status or 0) < 400 and scope.check(e.url) == "in" and scope.host_of(e.url) in hosts][:15]
+                if (e.status or 0) < 400 and scope.check(e.url) == "in" and scope.readings(e.url) <= set(hosts)][:15]
         live = live or [f"https://{h}" for h in hosts[:15]]
         added = 0
         for u in live:

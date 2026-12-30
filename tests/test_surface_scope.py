@@ -91,3 +91,12 @@ def test_a_found_name_or_link_does_not_bring_a_second_target(launched):
     surface.map_attack_surface("listed.test", ports=True, vulns=True)
     assert {"naabu", "nuclei"} <= {tool for tool, _ in launched}
     assert not [arg for _, arg in launched if "," in arg]
+
+
+def test_with_no_scope_a_name_that_reads_two_ways_is_left_alone(contacted):
+    """A browser reads the backslash as a slash and opens other.test."""
+    surface.import_scan("subfinder", "other.test\\@listed.test")
+    surface._SURFACE.add_endpoint("http://other.test\\@listed.test/")
+    surface.map_attack_surface("listed.test", ports=True, vulns=True)
+    assert {kind for kind, _ in contacted} == {"httpx", "naabu", "nuclei"}
+    assert not [target for _, target in contacted if "other.test" in target]

@@ -56,7 +56,7 @@ def host_of(url_or_host: str) -> str:
     return _one_spelling(_typed_host(url_or_host))
 
 
-def _readings(url: str) -> set[str]:
+def readings(url: str) -> set[str]:
     """The host each client would connect to. A backslash is part of the login name to httpx but a slash
     to a browser, which also needs no slashes after http:. nmap scans 10.0.0.5 for 010.0.0.5, where the
     others read octal and connect to 8.0.0.5."""
@@ -92,7 +92,7 @@ def _matches(host: str, patterns: list[str]) -> bool:
 
 def check(url: str) -> str:
     """'out' (explicitly out of scope - block), 'in' (allowed), or 'unknown'."""
-    hosts = _readings(url)   # every reading has to pass
+    hosts = readings(url)   # every reading has to pass
     with _lock:
         if any(_matches(h, _scope["out"]) for h in hosts if h):
             return "out"
