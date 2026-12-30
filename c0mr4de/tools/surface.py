@@ -24,6 +24,7 @@ from c0mr4de.surface import AttackSurface
 from c0mr4de.surface.analyze import summarize
 from c0mr4de.surface.render import write_reports
 from c0mr4de.tools.base import Tool
+from c0mr4de.tools.scanflags import one_target
 
 # one accumulating surface per process (like the OSINT graph); import/scan tools add to it
 _SURFACE = AttackSurface()
@@ -75,7 +76,7 @@ def _run(binary: str, image: str, flags: list[str], timeout: int, lines: list[st
 # ---------------------------------------------------------------- scanners
 def amass_enum(domain: str, timeout_min: int = 3) -> str:
     """Passive+active subdomain enumeration (OWASP Amass) for a domain."""
-    out = _run("amass", _AMASS_IMG, ["enum", "-d", domain, "-timeout", str(timeout_min)], timeout_min * 60 + 60)
+    out = _run("amass", _AMASS_IMG, ["enum", "-d", one_target(domain), "-timeout", str(timeout_min)], timeout_min * 60 + 60)
     if isinstance(out, str):
         return out
     n = _SURFACE.ingest_amass(out[0])
@@ -84,7 +85,7 @@ def amass_enum(domain: str, timeout_min: int = 3) -> str:
 
 def naabu_scan(target: str, top_ports: int = 100) -> str:
     """Fast SYN/CONNECT port scan (naabu) on a host/IP. Feeds open ports into the surface."""
-    out = _run("naabu", _NAABU_IMG, ["-host", target, "-top-ports", str(top_ports), "-json", "-silent"], 300)
+    out = _run("naabu", _NAABU_IMG, ["-host", one_target(target), "-top-ports", str(top_ports), "-json", "-silent"], 300)
     if isinstance(out, str):
         return out
     n = _SURFACE.ingest_naabu(out[0])
@@ -132,7 +133,7 @@ def _param_tail(params: list[str]) -> str:
 def katana_crawl(url: str, depth: int = 2) -> str:
     """JS-aware crawl (katana) of a URL - finds far more endpoints/params than a plain
     crawl. Adds them to the surface and surfaces the param-bearing ones to test."""
-    out = _run("katana", _KATANA_IMG, ["-u", url, "-d", str(depth), "-jc", "-silent", "-nc"], 240)
+    out = _run("katana", _KATANA_IMG, ["-u", one_target(url), "-d", str(depth), "-jc", "-silent", "-nc"], 240)
     if isinstance(out, str):
         return out
     added, params = _ingest_urls(out[0].splitlines(), "katana")
@@ -152,7 +153,7 @@ def gau_urls(domain: str) -> str:
 def tlsx_sans(host: str) -> str:
     """Pull subject-alt-names from a host's TLS certificate (tlsx) - a cheap extra
     subdomain source. Merges SANs into the surface."""
-    out = _run("tlsx", _TLSX_IMG, ["-u", host, "-san", "-silent", "-resp-only"], 60)
+    out = _run("tlsx", _TLSX_IMG, ["-u", one_target(host), "-san", "-silent", "-resp-only"], 60)
     if isinstance(out, str):
         return out
     n = _SURFACE.ingest_subfinder(out[0], source="tlsx")
@@ -245,7 +246,7 @@ def map_attack_surface(domain: str, ports: bool = False, vulns: bool = False) ->
     log = []
     if _have("subfinder"):
         try:
-            r = subprocess.run(["subfinder", "-d", domain, "-silent"], capture_output=True, text=True, timeout=300)
+            r = subprocess.run(["subfinder", "-d", one_target(domain), "-silent"], capture_output=True, text=True, timeout=300)
             log.append(f"subfinder +{_SURFACE.ingest_subfinder(r.stdout)}")
         except Exception:  # noqa: BLE001
             log.append("subfinder failed")

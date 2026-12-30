@@ -1,11 +1,12 @@
 """map_attack_surface and dnsx_resolve send traffic only to names that are in scope. The surface they
 work from is filled by import_scan, which needs no approval, and by earlier runs."""
+import shutil
 import subprocess
 
 import pytest
 
 from c0mr4de import scope
-from c0mr4de.tools import nuclei, surface
+from c0mr4de.tools import nuclei, pd_recon, recon_stack, surface
 
 
 @pytest.fixture
@@ -56,3 +57,37 @@ def test_dnsx_only_resolves_names_in_scope(contacted):
     out = surface.dnsx_resolve("a.listed.test, other.test")
     assert contacted == [("dnsx", "a.listed.test")] and "1 left out" in out
     assert surface.dnsx_resolve("other.test").startswith("BLOCKED")
+
+
+@pytest.fixture
+def launched(monkeypatch):
+    """The arguments of every scanner that would have started, for calls that name listed.test."""
+    seen = []
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name == "docker" else name)
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: (
+        seen.extend((cmd[0], a) for a in cmd if "listed.test" in a) or subprocess.CompletedProcess(cmd, 0, "", "")))
+    monkeypatch.setattr(surface, "write_reports", lambda *a, **k: "(none)")
+    monkeypatch.setattr(recon_stack, "_reconftw_script", lambda: "reconftw.sh")
+    for name in ("hosts", "endpoints"):
+        monkeypatch.setattr(surface._SURFACE, name, {})
+    scope.clear_scope()
+    yield seen
+    scope.clear_scope()
+
+
+@pytest.mark.parametrize("scan", [surface.amass_enum, surface.naabu_scan, surface.katana_crawl, surface.tlsx_sans,
+                                  nuclei.nuclei_scan, pd_recon.crawl, pd_recon.probe, recon_stack.subfinder,
+                                  recon_stack.reconftw])
+def test_a_comma_does_not_start_a_second_target(launched, scan):
+    """These scanners read a,b as two targets, and the scope check read one URL on listed.test."""
+    scan("http://listed.test/a,http://other.test/")
+    assert [arg for _, arg in launched] == ["http://listed.test/a%2Chttp://other.test/"]
+
+
+def test_a_found_name_or_link_does_not_bring_a_second_target(launched):
+    scope.set_scope(in_scope=["listed.test"])
+    surface.import_scan("subfinder", "listed.test#,other.test")
+    surface._SURFACE.add_endpoint("http://listed.test/a,http://other.test/")
+    surface.map_attack_surface("listed.test", ports=True, vulns=True)
+    assert {"naabu", "nuclei"} <= {tool for tool, _ in launched}
+    assert not [arg for _, arg in launched if "," in arg]

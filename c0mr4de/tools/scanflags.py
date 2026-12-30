@@ -58,6 +58,12 @@ _SQLMAP_OPTIONS = {
 }
 
 
+def one_target(value: str) -> str:
+    """amass, httpx, katana, naabu, nuclei, subfinder and tlsx read a comma as the start of the next target,
+    so http://listed.test/a,http://other.test/ would scan both, and /map/12.97,77.59 would scan 77.0.0.59."""
+    return value.replace(",", "%2C")
+
+
 class FlagError(ValueError):
     pass
 

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 
 from c0mr4de.tools.base import Tool
+from c0mr4de.tools.scanflags import one_target
 
 _KATANA_IMG = "projectdiscovery/katana:latest"
 _HTTPX_IMG = "projectdiscovery/httpx:latest"
@@ -52,7 +53,7 @@ def crawl(url: str, depth: int = 2) -> str:
     """Spider a web app to discover its real endpoints (katana). Headless off
     by default for speed; raises depth for deeper coverage."""
     out = _run("katana", _KATANA_IMG,
-               ["-u", url, "-d", str(depth), "-jc", "-silent", "-timeout", "8"],
+               ["-u", one_target(url), "-d", str(depth), "-jc", "-silent", "-timeout", "8"],
                "Meanwhile use fuzz_paths for shallow discovery.")
     if isinstance(out, str):
         return out
@@ -69,7 +70,7 @@ def crawl(url: str, depth: int = 2) -> str:
 def probe(url: str) -> str:
     """Probe a URL with httpx: status, title, tech stack, server, TLS."""
     out = _run("httpx", _HTTPX_IMG,
-               ["-u", url, "-silent", "-status-code", "-title", "-tech-detect", "-web-server", "-no-color"],
+               ["-u", one_target(url), "-silent", "-status-code", "-title", "-tech-detect", "-web-server", "-no-color"],
                "Meanwhile use whatweb / http_request.")
     if isinstance(out, str):
         return out

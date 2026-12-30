@@ -15,6 +15,7 @@ import shutil
 import subprocess
 
 from c0mr4de.tools.base import Tool
+from c0mr4de.tools.scanflags import one_target
 
 _TIMEOUT = 240
 _IMAGE = "projectdiscovery/nuclei:latest"
@@ -33,6 +34,7 @@ def _docker_image_present() -> bool:
 
 
 def _build_cmd(target: str, severity: str, tags: str) -> list[str] | None:
+    target = one_target(target)
     if _have("nuclei"):
         flags = ["-u", target, "-jsonl", "-silent", "-rate-limit", "50", "-timeout", "8"]
         if severity:

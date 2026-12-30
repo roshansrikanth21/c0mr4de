@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 from c0mr4de.tools.base import Tool
+from c0mr4de.tools.scanflags import one_target
 
 # the operator's install per memory (reconftw-tool): ~/reconftw
 _RECONFTW_HOME = Path.home() / "reconftw"
@@ -38,7 +39,7 @@ def reconftw(domain: str, mode: str = "-s") -> str:
         )
     if shutil.which("bash") is None:
         return "ERROR: bash not on PATH - reconftw needs a Linux/WSL bash environment."
-    cmd = ["bash", str(script), "-d", domain, mode]
+    cmd = ["bash", str(script), "-d", one_target(domain), mode]   # it hands the domain on to subfinder
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=_TIMEOUT, cwd=str(_RECONFTW_HOME))
     except subprocess.TimeoutExpired:
@@ -50,7 +51,7 @@ def reconftw(domain: str, mode: str = "-s") -> str:
 def subfinder(domain: str) -> str:
     """Fast standalone subdomain enumeration (if subfinder is installed)."""
     from c0mr4de.tools.dockerutil import kali_cmd
-    flags = ["-d", domain, "-silent"]
+    flags = ["-d", one_target(domain), "-silent"]
     cmd = ["subfinder", *flags] if shutil.which("subfinder") else kali_cmd("subfinder", flags)
     if cmd is None:
         return "subfinder not on PATH. Install it (github.com/projectdiscovery/subfinder) or use reconftw -s."
