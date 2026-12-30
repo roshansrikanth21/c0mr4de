@@ -810,8 +810,8 @@
       <h5>Rules of engagement <span style="color:var(--faint)">· scope</span></h5>
       <div id="scopebox">
         <div class="subnote">Out-of-scope hosts are hard-blocked; the focus + scope are injected into the agent every run.</div>
-        <input id="scIn" placeholder="in scope (comma-separated hosts)" />
-        <input id="scOut" placeholder="out of scope (blocked)" />
+        <input id="scIn" placeholder="in scope: app.example.com, *.example.com, 10.0.0.0/24" />
+        <input id="scOut" placeholder="out of scope (blocked): *.admin.example.com, 10.0.0.1-50" />
         <input id="scFocus" placeholder="focus, e.g. IDOR, SSRF, business logic" />
         <div style="display:flex;gap:8px;margin-top:7px"><button class="ghost" id="scSet">set scope</button><button class="ghost" id="scClear">clear</button></div>
         <div id="scCur" class="subnote" style="margin-top:9px;white-space:pre-wrap"></div>
@@ -1458,7 +1458,9 @@ async function loadScope(){const j=await fetch('/scope').then(r=>r.json());docum
 document.getElementById('scSet').onclick=async()=>{
   const j=await fetch('/scope',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({in_scope:document.getElementById('scIn').value,out_scope:document.getElementById('scOut').value,focus:document.getElementById('scFocus').value})}).then(r=>r.json());
-  document.getElementById('scCur').textContent=j.brief||'no scope set.'; toast({title:'Rules of engagement set',body:'Out-of-scope hosts will be blocked.'});
+  document.getElementById('scCur').textContent=j.brief||'no scope set.';
+  if(j.error){toast({level:'err',title:'Scope not changed',body:esc(j.error)});return;}
+  toast({title:'Rules of engagement set',body:'Out-of-scope hosts will be blocked.'});
 };
 document.getElementById('scClear').onclick=async()=>{await fetch('/scope/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});loadScope();};
 async function newChat(){toggleSide(false);const r=await fetch('/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:selectedRole})});const c=await r.json();currentChat=c.id;resetFeed();await loadChats();}

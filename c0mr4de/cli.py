@@ -137,10 +137,13 @@ def main() -> None:
     # apply rules of engagement / scope
     if getattr(args, "in_scope", "") or getattr(args, "out_scope", "") or getattr(args, "focus", ""):
         from c0mr4de import scope
-        scope.set_scope(
-            in_scope=[s for s in getattr(args, "in_scope", "").split(",") if s.strip()],
-            out_of_scope=[s for s in getattr(args, "out_scope", "").split(",") if s.strip()],
-            focus=getattr(args, "focus", ""))
+        try:
+            scope.set_scope(
+                in_scope=[s for s in getattr(args, "in_scope", "").split(",") if s.strip()],
+                out_of_scope=[s for s in getattr(args, "out_scope", "").split(",") if s.strip()],
+                focus=getattr(args, "focus", ""))
+        except ValueError as exc:
+            raise SystemExit(f"[scope] {exc} Nothing was started.") from None
         print("[scope] rules of engagement set - out-of-scope hosts will be blocked")
 
     if args.command == "cwe-coverage":

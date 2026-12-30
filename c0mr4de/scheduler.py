@@ -55,8 +55,12 @@ def _run_one(program: dict, on_event=None) -> None:
     from c0mr4de.hivemind.orchestrator import Hivemind
 
     name = program["name"]
-    scope.set_scope(in_scope=program.get("in_scope") or [], out_of_scope=program.get("out_of_scope") or [],
-                     focus=f"Continuous scheduled scan of program '{name}'.")
+    try:
+        scope.set_scope(in_scope=program.get("in_scope") or [], out_of_scope=program.get("out_of_scope") or [],
+                        focus=f"Continuous scheduled scan of program '{name}'.")
+    except ValueError:
+        _state["last_run"][name] = time.time()   # always first in line, it would hold up the programs after it
+        raise
     for target in program.get("in_scope") or []:
         bb = Hivemind(on_event=on_event).run(target, f"Authorized scan of {target} for program '{name}'.")
         counts = bb.counts()

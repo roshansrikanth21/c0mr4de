@@ -9,6 +9,7 @@ import ipaddress
 import re
 import socket
 import threading
+from fnmatch import fnmatchcase
 from urllib.parse import urlparse
 
 import idna  # installed with httpx
@@ -18,9 +19,18 @@ _scope = {"in": [], "out": [], "focus": ""}
 _HOSTLIKE = re.compile(r"[\w.:-]+\Z", re.ASCII)   # a name or an IP address: no spaces, %, slashes or brackets
 _NUMERIC_IPV4 = re.compile(r"(?:0x[0-9a-f]*|\d+)(?:\.(?:0x[0-9a-f]*|\d+)){0,3}")
 _LEADING_ZEROS = re.compile(r"\b0+(?=\d)")
-_NETWORK = re.compile(r"[^/\\]+/\d+|[\d.-]*-[\d.-]*")    # host/16 or 10.0.0.1-50: many hosts to a port scanner
+# many hosts to a scanner: host/16, 10.0.0.1-50, AS15169, an IPv6 range
+_NETWORK = re.compile(r"[^/\\]+/\d+|[\d.-]*-[\d.-]*|as\d+|[\da-f.]*:[\da-f.]*:[\da-f.:-]*", re.I)
+_ENTRY_NAME = re.compile(r"(?!asn?\d+\Z)(?=.*[a-z*])[\w.*-]*[\w*]", re.ASCII)
 _SLASHLESS = re.compile(r"^(https?|wss?|ftp):/*", re.I)    # a browser reads http:host as http://host
 _BROWSER_STRIPS = "".join(map(chr, range(33)))
+
+
+def _ip(text: str):
+    try:
+        return ipaddress.ip_address(text)
+    except ValueError:
+        return None
 
 
 def _one_spelling(host: str) -> str:
@@ -45,6 +55,8 @@ def _one_spelling(host: str) -> str:
 
 def _typed_host(url_or_host: str) -> str:
     h = (url_or_host or "").strip().lower()
+    if ip := _ip(h):
+        return str(ip)   # urlparse would cut a bare IPv6 address at its first colon
     try:
         return urlparse(h if "://" in h else "//" + h).hostname or ""
     except ValueError:
@@ -67,15 +79,60 @@ def readings(url: str) -> set[str]:
 
 
 def is_network(value: str) -> bool:
-    return bool(_NETWORK.fullmatch((value or "").strip()))
+    value = (value or "").strip()
+    return bool(_NETWORK.fullmatch(value)) and not _ip(value)
+
+
+def _span(entry: str):
+    """First and last address of 10.0.0.5, 10.0.0.0/8, 10.0.0.1-50 or 10.0.0.1-10.0.0.50. None for anything else."""
+    low, dash, high = entry.partition("-")
+    if high.isdigit():
+        high = f"{low.rpartition('.')[0]}.{high}"
+    try:
+        if "/" in entry:
+            net = ipaddress.ip_network(entry, strict=False)
+            ends = net[0], net[-1]
+        else:
+            ends = ipaddress.ip_address(low), ipaddress.ip_address(high if dash else low)
+        low, high = (getattr(ip, "ipv4_mapped", None) or ip for ip in ends)
+        return (low, high) if low <= high else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _entry(text: str, any_star: bool) -> str:
+    """One scope entry in the form _covers() reads: a range, an address, *.example.com or a host. An entry that can
+    never match would protect nothing without a word, so it raises instead."""
+    entry = text.strip().lower()
+    dashed = re.sub(r"\s*[-\u2013]\s*", "-", entry)   # web pages print ranges with an en dash
+    if _span(dashed):
+        return dashed
+    if re.fullmatch(r"\d+(\.(\d+|x+)){3}", entry):
+        entry = entry.replace("x", "*")   # 10.0.0.x
+    typed = _typed_host(entry)
+    if typed.startswith("."):
+        typed = "*" + typed
+    front, star, rest = typed.rpartition("*.")
+    host = front + star + _one_spelling(rest)
+    if _ip(host):   # not a short or octal spelling (192.168.1), nor a range nobody can read (10/8, 10.0.0.0/33)
+        clear = _ip(typed) and ("://" in entry or not re.match(r"[^/]*/\s*\d", entry))
+    else:
+        clear = _ENTRY_NAME.fullmatch(host) and (any_star or "*" not in host.removeprefix("*."))
+    if not clear:
+        raise ValueError(f"can't read the scope entry '{text.strip()}'. Write a host, *.example.com, an address, "
+                         f"or a range such as 10.0.0.0/24 or 10.0.0.1-50.")
+    return host
 
 
 def set_scope(in_scope: list[str] | None = None, out_of_scope: list[str] | None = None, focus: str = "") -> str:
+    """Replaces the lists it is given. Raises ValueError, and changes nothing, on an entry it can't enforce."""
+    new = {}
+    if in_scope is not None:
+        new["in"] = [_entry(x, any_star=False) for x in in_scope if x.strip()]
+    if out_of_scope is not None:
+        new["out"] = [_entry(x, any_star=True) for x in out_of_scope if x.strip()]
     with _lock:
-        if in_scope is not None:
-            _scope["in"] = [host_of(x) for x in in_scope if x.strip()]
-        if out_of_scope is not None:
-            _scope["out"] = [host_of(x) for x in out_of_scope if x.strip()]
+        _scope.update(new)
         if focus:
             _scope["focus"] = focus.strip()
     return brief()
@@ -86,21 +143,29 @@ def clear_scope() -> None:
         _scope.update({"in": [], "out": [], "focus": ""})
 
 
-def _matches(host: str, patterns: list[str]) -> bool:
-    return any(host == p or host.endswith("." + p) for p in patterns)
+def _covers(entry: str, host: str) -> bool:
+    if span := _span(entry):
+        ip = _ip(host)
+        return ip is not None and ip.version == span[0].version and span[0] <= ip <= span[1]
+    return fnmatchcase("." + host, "*." + entry)   # a name covers its subdomains too
+
+
+def _excluded(host: str) -> bool:
+    """*.example.com also shuts out example.com itself, unless that exact name is listed as in scope."""
+    return any(_covers(e, host) or (e == "*." + host and host not in _scope["in"]) for e in _scope["out"])
 
 
 def check(url: str) -> str:
     """'out' (explicitly out of scope - block), 'in' (allowed), or 'unknown'."""
     hosts = readings(url)   # every reading has to pass
     with _lock:
-        if any(_matches(h, _scope["out"]) for h in hosts if h):
+        if any(_excluded(h) for h in hosts if h):
             return "out"
         if not all(_HOSTLIKE.match(h) for h in hosts):
             return "unknown"  # one reading is not a host at all: fail closed
         if (_scope["in"] or _scope["out"]) and is_network(url):
-            return "unknown"  # the scope lists single hosts and this names many
-        if _scope["in"] and not all(_matches(h, _scope["in"]) for h in hosts):
+            return "unknown"  # some of the hosts could be excluded: they have to be named one by one
+        if _scope["in"] and not all(any(_covers(e, h) for e in _scope["in"]) for h in hosts):
             return "unknown"  # scope defined but host not listed
         return "in"  # listed, or no scope set -> nothing blocked
 
@@ -171,8 +236,8 @@ def block_tool_args(tool_name: str, args: dict) -> str | None:
         if verdict == "out":
             return f"BLOCKED: '{host_of(v)}' is explicitly OUT of scope. Refusing to call {tool_name}."
         if verdict == "unknown" and is_network(v):
-            return (f"BLOCKED (fail-closed): '{v}' is a network range and the scope lists single hosts. "
-                    f"Name one host.")
+            return (f"BLOCKED (fail-closed): '{v}' is a network range. While a scope is set, "
+                    f"name one host at a time.")
         if verdict == "unknown":
             return (f"BLOCKED (fail-closed): '{host_of(v)}' is not in the declared scope. "
                     f"Add it to scope first - the AI cannot widen scope.")

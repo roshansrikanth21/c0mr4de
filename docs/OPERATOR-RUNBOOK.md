@@ -59,6 +59,10 @@ Pass these on any `run`/`hivemind`. Out-of-scope hosts are hard-blocked by `http
 --out-scope "admin.example.com,billing.example.com"
 --focus     "IDOR, SSRF, access control, business logic"
 ```
+An entry is a host (its subdomains included), `*.example.com` (subdomains only), an address, or a range:
+`10.0.0.0/8`, `10.0.0.1-50`. An exclusion wins over an in-scope entry. If c0mr4de can't read an entry it says so and
+starts nothing. The scope compares names and addresses as written and does no DNS lookup, so an excluded range
+stops `http://10.1.2.3/` but not a name that points there: exclude that name too.
 
 ## 3. Discover + test (the core loop)
 

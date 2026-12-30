@@ -241,8 +241,11 @@ def scope_get():
 def scope_set(in_scope: str = Body("", embed=True), out_scope: str = Body("", embed=True),
               focus: str = Body("", embed=True)):
     from c0mr4de import scope
-    scope.set_scope(in_scope=[s for s in in_scope.split(",") if s.strip()],
-                    out_of_scope=[s for s in out_scope.split(",") if s.strip()], focus=focus)
+    try:
+        scope.set_scope(in_scope=[s for s in in_scope.split(",") if s.strip()],
+                        out_of_scope=[s for s in out_scope.split(",") if s.strip()], focus=focus)
+    except ValueError as exc:
+        return {"error": str(exc), "brief": scope.brief()}
     return {"brief": scope.brief()}
 
 
