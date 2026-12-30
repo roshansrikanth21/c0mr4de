@@ -24,7 +24,7 @@ def test_schedule_status_shape(monkeypatch):
     assert r.status_code == 200
     j = r.json()
     assert j["running"] is False
-    assert j["programs"] == [{"name": "p", "enabled": False, "last_run": None, "due": False}]
+    assert j["programs"] == [{"name": "p", "enabled": False, "last_run": None, "due": False, "error": None}]
 
 
 def test_schedule_start_stop_round_trip(monkeypatch):

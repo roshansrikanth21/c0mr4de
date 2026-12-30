@@ -31,8 +31,9 @@ programs:
   #   platform: "hackerone"           # or "bugcrowd", etc - informational only
   #   program_url: "https://hackerone.com/<handle>"
   #   in_scope:
-  #     - "https://app.example.com"
-  #   out_of_scope:
-  #     - "https://app.example.com/admin"
+  #     - "https://app.example.com"     # a scan starts from each single host
+  #     - "*.example.com"               # allowed too, but nothing starts from it; keep the quotes
+  #   out_of_scope:                     # whole hosts: a path such as /admin would exclude all of the host
+  #     - "*.admin.example.com"
   #   min_hours_between_runs: 48
   #   enabled: false

@@ -1759,7 +1759,7 @@ function scanProgramRow(p){
     :'<span class="pgbadge">enabled</span>';
   const last=p.last_run?new Date(p.last_run*1000).toLocaleString():'never run';
   el.innerHTML=`<div class="pgh"><span class="pgdot"></span><span class="pgname">${esc(p.name)}</span>${badge}</div>`
-    +`<div class="pgblurb">last run: ${esc(last)}</div>`;
+    +`<div class="pgblurb">last run: ${esc(last)}</div>`+(p.error?`<div class="pgblurb" style="color:var(--high)">not run: ${esc(p.error)}</div>`:'');
   return el;
 }
 function scanQueueRow(r){
@@ -1800,7 +1800,8 @@ async function loadScanPanel(){
     loadScanPanel();};
   st.appendChild(toggleBtn);
   const pbox=document.getElementById('scanPrograms'); pbox.innerHTML='';
-  if(!d.programs||!d.programs.length)pbox.innerHTML='<div class="imapempty">no programs configured - copy config/programs.example.yaml to config/programs.yaml</div>';
+  if(d.error)pbox.innerHTML=`<div class="imapempty">${esc(d.error)}</div>`;
+  else if(!d.programs||!d.programs.length)pbox.innerHTML='<div class="imapempty">no programs configured - copy config/programs.example.yaml to config/programs.yaml</div>';
   else d.programs.forEach(p=>pbox.appendChild(scanProgramRow(p)));
   const qd=await fetch('/review-queue').then(r=>r.json()).catch(()=>null);
   const qbox=document.getElementById('scanQueue'); qbox.innerHTML='';

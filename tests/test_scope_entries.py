@@ -24,15 +24,19 @@ def no_scope():
     ("*shop.test", "http://shop.test/"), ("*.*.shop.test", "a.b.shop.test"),
     # addresses
     ("10.0.0.0/8", "http://10.1.2.3/"), ("10.0.0.0/8", "10.255.255.255"), ("10.9.9.9/8", "10.1.2.3"),
-    ("10.0.0.0/255.0.0.0", "10.1.2.3"), ("10.0.0.0/8", "http://0x0a010203/"), ("10.0.0.0/8", "http://167837955:8080/"),
+    ("10.0.0.0/8", "http://0x0a010203/"), ("10.0.0.0/8", "http://167837955:8080/"),
     ("::ffff:10.0.0.5", "http://10.0.0.5/"), ("::ffff:10.0.0.0/104", "10.1.2.3"),
     ("10.0.0.0/8", "http://[::ffff:10.1.2.3]/"), ("10.0.0.0/8", "010.1.2.3"), ("8.0.0.0/8", "010.1.2.3"),
     ("10.0.0.*", "10.0.0.7"), ("10.*", "10.1.2.3"), ("10.0.0.x", "10.0.0.7"), ("10.X.X.X", "http://10.1.2.3/"),
+    ("10.x", "10.1.2.3"), ("192.168.*.1", "http://192.168.7.1/"), ("10.0.x.5", "10.0.3.5"), ("10.0.0.1*", "10.0.0.17"),
+    ("x.x.x.x", "10.0.0.7"), ("x.x.*.*", "10.0.0.7"),
+    ("*.admin.*", "admin.shop.test"), ("*.admin.*", "http://a.admin.shop.test/"),
     ("10.0.0.1-50", "10.0.0.50"), ("10.0.0.5:8443", "10.0.0.5"), ("https://10.0.0.5:8443/2024", "10.0.0.5"),
     ("10.0.0.1-10.0.0.50", "http://10.0.0.1/"), ("10.0.0.200 - 10.0.1.20", "10.0.1.3"),
     ("10.0.0.1\u201310.0.0.50", "10.0.0.9"),   # the dash a web page prints
     ("2001:db8::/32", "http://[2001:db8::1]/"), ("2001:db8::/32", "2001:db8::1"),
     ("2001:db8::1", "http://[2001:db8:0::1]:8443/"), ("http://[2001:db8::1]/", "2001:db8::1"),
+    ("[2001:db8::1]:8443", "2001:db8::1"),
 ])
 @pytest.mark.parametrize("in_scope", [[], ["shop.test", "xn--mnchen-3ya.test", "10.0.0.0/8", "8.0.0.0/8", "2001:db8::/32"]])
 def test_an_exclusion_covers_what_it_says(entry, target, in_scope):
@@ -47,6 +51,8 @@ def test_an_exclusion_covers_what_it_says(entry, target, in_scope):
     ("10.0.0.0/8", "11.0.0.1"), ("10.0.0.1-50", "10.0.0.51"), ("10.0.0.1-50", "10.0.0.0"),
     ("10.0.0.0/8", "http://10.0.0.1.shop.test/"), ("10.0.0.*", "http://10.0.1.0/"), ("2001:db8::/32", "10.0.0.1"),
     ("2001:db8::1", "http://[2001:db8::2]/"), ("2001:db8::1", "2001:db8::2"),
+    ("*.admin.*", "myadmin.shop.test"), ("*.admin.*", "admin"), ("*.10.*", "10.shop.test"),
+    ("10.*", "203.0.10.5"), ("10.*", "http://10.shop.test/"), ("192.168.*.1", "192.168.7.10"),
 ])
 def test_an_exclusion_covers_nothing_more(entry, target):
     scope.set_scope(out_of_scope=[entry])
@@ -82,12 +88,61 @@ def test_many_hosts_at_once_are_refused_while_a_scope_is_set(target, rules):
     assert "network range" in scope.block_tool_args("nmap", {"target": target})
 
 
-UNREADABLE = ["AS15169", "10/8", "192.168/16", "10.0.0.0/33", "10.0.0.0/8/", "10.0.0.9-1", "10.0-3.0.1", "2001:db8::/200",
-              "10.0.0.0/8 (internal)", "10.0.0.0/24;10.0.1.0/24", "192.168.1", "127.1", "010.0.0.5", "ASN15169",
-              "10.0.0.1 10.0.0.2", "10.0.0.1 to 10.0.0.9", "a.test b.test", "a.test - b.test", "staging servers", "^.*\\.shop\\.test$", "(a|b).shop.test", "https://", "*."]
+UNREADABLE = [
+    # a network or range nobody can be sure about
+    "AS15169", "ASN15169", "10/8", "192.168/16", "10.0.0.0/33", "10.0.0.0/8/", "10.0.0.9-1", "10.0-3.0.1", "2001:db8::/200",
+    "10.0.0.0/255.0.0.0", "10.0.0.5/0.0.0.0", "http://10.0.0.0/24", "10.0.*.0/24", "10.0.0.x/24", "10.1.x.x/16", "[2001:db8::]/32",
+    "fd00::1-ff", "fe80::1%eth0", "192.168.1", "127.1", "010.0.0.5", "dev-*.10", "shop.test.5", "shop.test/24",
+    "10.x.y.z", "10.0.0.n", "10.0.0.any", "192.168.*.1-50", "192.168.0-5.*", "172.16-31.x.x", "10.0.1.x-10.0.5.x",
+    "10.0.0.1..10.0.0.50", "10.0.0.1_50", "fd00:*", "2001.*", "192.268.*", "192.168\uff0exx",
+    "10.0.0.0/24:443", "10.0.0.0/8#internal", "10.0.0.0/24-10.0.9.0/24", "10.0.xx.yy", "10.0.0.nnn", "10.0.1.xxx-10.0.5.xxx",
+    # more than one entry, or an entry and a remark
+    "10.0.0.0/8 (internal)", "fd00::/8 (internal)", "fe80::/10;", "10.0.0.0/24;10.0.1.0/24", "10.0.0.1 10.0.0.2",
+    "10.0.0.1 to 10.0.0.9", "a.test b.test", "a.test\nb.test", "a.test\tDomain", "a.test - b.test", "a.test:443 b.test:443",
+    "https://a.test/ https://b.test/", "https://a.test/https://b.test/", "https://a.test/;https://b.test/",
+    "a.testhttps://b.test",
+    "a.test contact security@vendor.test", "security@vendor.test", "staging servers",
+    # not a host at all, or one with a typo that no real host can have
+    "https//a.test", "https/a.test", "a..test", "-a.test", "admin?.a.test", "a.test#old",
+    "^.*\\.shop\\.test$", "(a|b).shop.test", "https://", "*.", 5, 10.5, {"fd00:": None}]
 
 
-@pytest.mark.parametrize("entry", UNREADABLE)
+@pytest.mark.parametrize("entry", UNREADABLE, ids=repr)
+def test_an_unreadable_entry_is_not_taken_as_in_scope_either(entry):
+    with pytest.raises(ValueError, match="scope entry"):
+        scope.set_scope(in_scope=[entry])
+
+
+def test_a_text_where_a_list_belongs_is_not_read_letter_by_letter():
+    scope.set_scope(out_of_scope=["bank.test"])
+    for rules in ({"out_of_scope": "intranet"}, {"in_scope": "shop.test"}, {"out_of_scope": 5},
+                  {"out_of_scope": {"domains": ["admin.shop.test"]}}):
+        with pytest.raises(ValueError, match="list"):
+            scope.set_scope(**rules)
+    assert scope.check("bank.test") == "out"
+
+
+@pytest.mark.parametrize("entry, host", [
+    ("10.shop.test", "10.shop.test"), ("163.com", "163.com"), ("10.0.0.1.nip.io", "10.0.0.1.nip.io"), ("a.b.c.test", "a.b.c.test"),
+    ("db:5432", "db"), ("a", "a"), ("xn--bcher-kva.example", "b\u00fccher.example"), ("a_b.shop.test", "a_b.shop.test"),
+    ("https://api.shop.test/2/", "api.shop.test"), ("https://api.shop.test/1.1/", "api.shop.test"),
+    ("1.2.3-4.shop.test", "1.2.3-4.shop.test"), ("http://10.0.0.5/1/users", "10.0.0.5"),
+    ("http://10.0.0.5/2024", "10.0.0.5"), ("https://shop.test:8443/a/24", "shop.test"), ("**.shop.test", "a.b.shop.test"),
+])
+def test_an_ordinary_entry_is_still_read(entry, host):
+    scope.set_scope(in_scope=[entry])
+    assert scope.check(host) == "in" and scope.check("other.example") == "unknown"
+    scope.clear_scope()
+    scope.set_scope(out_of_scope=[entry])
+    assert scope.check(host) == "out" and scope.check("other.example") == "in"
+
+
+def test_an_empty_entry_is_skipped():
+    scope.set_scope(in_scope=["shop.test", " ", None], out_of_scope=["", None])
+    assert scope.check("shop.test") == "in" and scope.check("other.test") == "unknown"
+
+
+@pytest.mark.parametrize("entry", UNREADABLE, ids=repr)
 def test_an_exclusion_that_cannot_be_enforced_is_refused_and_changes_nothing(entry):
     scope.set_scope(in_scope=["shop.test"], out_of_scope=["bank.test"])
     with pytest.raises(ValueError, match="scope entry"):
@@ -128,30 +183,75 @@ def test_the_web_page_reports_an_unreadable_exclusion_and_keeps_the_old_scope():
     assert "bank.test" in reply["brief"] and "shop.test" not in reply["brief"]
 
 
-def test_the_scheduler_skips_a_program_it_cannot_keep_in_scope(monkeypatch):
-    """It is not scanned, and it does not hold up the programs after it."""
+# --- the scheduler: config/programs.yaml ---
+
+@pytest.fixture
+def scheduled(monkeypatch, tmp_path):
+    """Writes programs.yaml, lets the loop run until the program "good" is scanned, and returns the targets it scanned."""
     import threading
-    ran, stop = [], threading.Event()
-    programs = [{"name": "bad", "enabled": True, "in_scope": ["a.test"], "out_of_scope": ["AS15169"]},
-                {"name": "good", "enabled": True, "in_scope": ["b.test"], "out_of_scope": ["*.admin.b.test"]}]
+    monkeypatch.setattr(scheduler, "PROGRAMS_PATH", tmp_path / "programs.yaml")
+    monkeypatch.setitem(scheduler._state, "last_run", {})
+    monkeypatch.setitem(scheduler._state, "errors", {})
+    ran, errors, stop = [], [], threading.Event()
 
     class Hive:
         def __init__(self, on_event=None): pass
         def run(self, target, _task):
-            ran.append(target)
-            stop.set()
+            ran.append((target, scope.check("admin.b.test")))
+            if target == "b.test":
+                stop.set()
             return type("Board", (), {"counts": lambda self: {"confirmed": 0}})()
 
     monkeypatch.setattr("c0mr4de.hivemind.orchestrator.Hivemind", Hive)
-    monkeypatch.setattr(scheduler, "_load_programs", lambda: programs)
+
+    def run(first, repair=""):
+        good = '- {name: good, enabled: true, in_scope: [b.test, "*.b.test"], out_of_scope: ["*.admin.b.test"]}'
+        scheduler.PROGRAMS_PATH.write_text(f"programs:\n{first}\n{good}\n", encoding="utf-8")
+
+        def event(_kind, data):
+            errors.append(data["error"])
+            if repair:
+                scheduler.PROGRAMS_PATH.write_text(f"programs:\n{repair}\n{good}\n", encoding="utf-8")
+            if len(errors) > 3:
+                stop.set()   # stuck on the bad one
+
+        scheduler._loop(stop, on_event=event, poll_seconds=0)
+        return ran, errors
+    return run
+
+
+@pytest.mark.parametrize("settings, why", [
+    ("in_scope: [a.test], out_of_scope: [AS15169]", "AS15169"),
+    ("in_scope: [a.test], out_of_scope: intranet", "list"),
+    ("in_scope: [a.test], out_of_scope: {domains: [admin.a.test]}", "list"),
+    ("in_scope: [a.test], out_of_scope: 5", "list"),
+    ("in_scope: [a.test, 10.5]", "10.5"),
+    ("in_scope: []", "in_scope"), ("out_of_scope: [a.test]", "in_scope"),
+    ('in_scope: ["*.a.test", 10.0.0.0/24]', "single host"),
+    ("in_scope: [a.test], out_of_scope: [a.test]", "single host"),
+])
+def test_the_scheduler_skips_a_program_it_cannot_keep_in_scope(scheduled, settings, why):
+    """It is not scanned, the reason is shown, and it does not hold up the programs after it."""
+    ran, errors = scheduled(f"- {{name: bad, enabled: true, {settings}}}")
+    assert ran == [("b.test", "out")]
+    assert len(errors) == 1 and why in errors[0]
+    shown = {p["name"]: p["error"] for p in scheduler.status()["programs"]}
+    assert why in shown["bad"] and not shown["good"]
+
+
+def test_a_program_without_in_scope_leaves_the_operators_scope_alone(monkeypatch):
     monkeypatch.setitem(scheduler._state, "last_run", {})
-    errors = []
+    scope.set_scope(in_scope=["shop.test"])
+    with pytest.raises(ValueError):
+        scheduler._run_one({"name": "p", "enabled": True})
+    assert scope.check("other.test") == "unknown"
 
-    def event(kind, data):
-        errors.append(data["error"])
-        if len(errors) > 3:
-            stop.set()   # stuck on the bad one
 
-    scheduler._loop(stop, on_event=event, poll_seconds=0)
-    assert ran == ["b.test"]
-    assert len(errors) == 1 and "AS15169" in errors[0]
+@pytest.mark.parametrize("broken", ["- {name: bad, enabled: true, in_scope: [*.a.test]}", "- just text", "- {enabled: true}",
+                                    '- {name: bad, enabled: true, in_scope: [a.test], min_hours_between_runs: "24"}'])
+def test_a_program_file_that_cannot_be_read_is_reported_and_does_not_stop_the_scheduler(scheduled, broken):
+    ran, errors = scheduled(broken, repair="- {name: idle}")
+    assert ran == [("b.test", "out")] and len(errors) == 1
+    scheduler.PROGRAMS_PATH.write_text(f"programs:\n{broken}\n", encoding="utf-8")
+    status = scheduler.status()
+    assert "programs.yaml" in status["error"] and status["programs"] == []
