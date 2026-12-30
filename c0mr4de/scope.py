@@ -24,12 +24,18 @@ _NETWORK = re.compile(r"[^/\\]+/\d+|[\d.-]*-[\d.-]*|as\d+|[\da-f.]*:[\da-f.]*:[\
 # a scope entry: [scheme://]host[:port][/path], and nothing in it that could be a second entry or a remark
 _ENTRY = re.compile(r"([a-z][a-z\d+-]*://)?(\[[\da-f:.]+\]|[^\s:/?#@%,;|\\\[\]]+)(:[\d*]+)?(/(?!/|.*://)[^\s,;|]*)?")
 _ENTRY_MASK = re.compile(r"/\d{1,3}(?!\d)")
-# a host name, * allowed. Not AS15169, and nothing that is meant as addresses: 10.x.y.z, 10.a.*, 172.16.any.any, 10.0.0.any
+# a host name, * allowed
 _LABEL = r"[\w*](?:[\w*-]*[\w*])?"
-_ENTRY_NAME = re.compile(
-    r"(?!asn?\d+\Z|https?\Z|\d+\..*\.\*\Z|\d+(?:\.\d+)?(\.[^.]+)\1{1,2}\Z"
-    r"|\d+(?:\.(?:[\dnxyz*-]+|[a-z])){2}\.(?:[^.]+\Z|[\dnxyz*]+-\d))(?=.*[a-z]|[*.]+\Z)"
-    rf"{_LABEL}(?:(?:\.{_LABEL})*\.(?:[a-z][\w*-]*[a-z\d*]|\*(?:[\w*-]*[\w*])?))?", re.ASCII)
+_ENTRY_NAME = re.compile(rf"(?=.*[a-z]|[*.]+\Z){_LABEL}"
+                         rf"(?:(?:\.{_LABEL})*\.(?:[a-z][\w*-]*[a-z\d*]|\*(?:[\w*-]*[\w*])?))?", re.ASCII)
+# looks like a host name but is meant as something else, so as a host name it would protect nothing
+_NOT_A_NAME = re.compile(r"""
+    asn?\d+ | https?                                                    # AS15169, https//example.com
+    | \d+ \. .* \. \*                                                  # 10.a.*, 192.168.0-5.*
+    | \d+ (?: \. [\d*-]+ )? ( \. [^.]+ ) \1{1,2}                       # 10.any.any.any, 172.16-31.any.any
+    | \d+ (?: \. (?: [\dnxyz*-]+ | ([a-z]) \2* ) ){2} \. (?: [^.]+ | [\dnxyz*]+ - \d .* )   # 10.x.y.z, 192.168.aa.bb
+    | ( [a-z] [a-z-]* ) \d+ (?: \. .+ )? - \3 \d+ (?: \. .+ )?         # dc01-dc03, web1.example.com-web5.example.com
+    """, re.VERBOSE)
 # addresses with a wildcard: 192.168.*.1, 10.0.0.x, 10.*, x.x.x.x
 _ENTRY_IPS = re.compile(r"(?=.*\d|([x*]+\.){3})(?=.*[x*])[\dx*]+(\.[\dx*]+){1,3}", re.ASCII)
 _SLASHLESS = re.compile(r"^(https?|wss?|ftp):/*", re.I)    # a browser reads http:host as http://host
@@ -122,16 +128,17 @@ def _entry(text, any_star: bool) -> str:
         return dashed
     scheme, host, port, path = parts.groups("") if (parts := _ENTRY.fullmatch(entry)) else ("", "", "", "")
     host = host.strip("[]")
-    network = not port and _ENTRY_MASK.match(path)       # 10.0.0.x/24 or shop.test/24 is one we can't read, but
-    is_url = scheme, bool(re.match("[^#]*[a-z]", path))      # https://shop.test/24 and shop.test/2fa are pages
-    if _ip(host) or _ENTRY_IPS.fullmatch(host):
-        clear = not (network and not all(is_url)) and (
+    mask, letters = _ENTRY_MASK.match(path), re.match(r"[\w./]*[a-z]", path)
+    if _ip(host) or _ENTRY_IPS.fullmatch(host):   # 10.0.0.x/24 is a range we can't read, http://10.0.0.5/1.php a page
+        clear = (not mask or scheme and letters) and (
             _ip(host) or any_star and all(_ip("0.0.0." + n) for n in re.findall(r"\d+", host)))
         host = host.replace("x", "*")
     else:
-        front, star, rest = ("*" + host if host.startswith(".") else host).rpartition("*.")
+        host = host[1:] if host.startswith(".*") else "*" + host if host.startswith(".") else host
+        front, star, rest = host.rpartition("*.")
         host = front + star + _one_spelling(rest)
-        clear = (_ENTRY_NAME.fullmatch(host) and not _ENTRY_IPS.fullmatch(host) and not (network and not any(is_url))
+        clear = (_ENTRY_NAME.fullmatch(host) and not _NOT_A_NAME.fullmatch(host) and not _ENTRY_IPS.fullmatch(host)
+                 and (not mask or scheme or port or letters)   # shop.test/24 is a range too, shop.test/2fa a page
                  and (any_star or "*" not in host.removeprefix("*."))
                  and not re.fullmatch(r"[\da-f]{1,4}:\*", host + port))   # fd00:* is meant as IPv6
     if not clear:
@@ -175,7 +182,7 @@ def _covers(entry: str, host: str, implied: bool = False) -> bool:
         return _ip(host) is not None and fnmatchcase(host, entry)
     name = "." + host
     return fnmatchcase(name, "*." + entry) or implied and (   # a name covers its subdomains too
-        re.match(r"\*\.[^*]", entry) and fnmatchcase(host, entry[2:]) or "." not in entry and fnmatchcase(name, f"*.{entry}.*"))
+        re.match(r"\*\.(?!\*\.)", entry) and fnmatchcase(host, entry[2:]) or "." not in entry and fnmatchcase(name, f"*.{entry}.*"))
 
 
 def _excluded(host: str) -> bool:

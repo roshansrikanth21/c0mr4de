@@ -61,8 +61,9 @@ Pass these on any `run`/`hivemind`. Out-of-scope hosts are hard-blocked by `http
 ```
 An entry is a host (its subdomains included), `*.example.com` (subdomains only), an address, or a range: `10.0.0.0/8`,
 `10.0.0.1-50`. An exclusion wins over an in-scope entry. As an exclusion, `*.example.com` also covers example.com
-itself and the word `staging` also covers staging.example.com, unless that exact name is in scope. If c0mr4de can't
-read an entry it says so and starts nothing. Whole hosts count: a port or path is ignored, so excluding
+itself and the word `staging` also covers staging.example.com, unless that exact name is in scope. Ranges are for
+addresses only: for dc01 to dc03 write each name, or exclude `dc0*` (`dc01-03` is taken as one host name). If c0mr4de
+can't read an entry it says so and starts nothing. Whole hosts count: a port or path is ignored, so excluding
 `example.com/admin` shuts out all of example.com, and `github.com/acme/shop` in scope would allow all of github.com:
 leave it out. The scope compares names and addresses as written and does no DNS lookup, so an excluded range stops
 `http://10.1.2.3/` but not a name that points there: exclude that name too.
