@@ -89,9 +89,12 @@ class App(http.server.BaseHTTPRequestHandler):
             price = int(q["price"])
             body = {"charged": 100, "shown": [
                 f"{price:,}.00", f"{price:,}".replace(",", " "), f"{price:,}.00".translate(str.maketrans(",.", ".,")),
-                f"${price / 100:,.2f}", f"Total: ${price * 100:,}"]}
+                f"${price / 100:,.2f}", f"Total: ${price * 100:,}",
+                f"{price:,}".replace(",", "&nbsp;"), f"Sum {price:,}".replace(",", "&#160;")]}
         elif path == "/account/safe":              # only the caller's record; prints the asked id, grouped
             body = {"heading": f"Account {int(q['id']):,}", "profile": OWN}
+        elif path == "/account/html":              # the same, with an HTML entity between the groups
+            body = {"heading": f"Account {int(q['id']):,}".replace(",", "&nbsp;"), "profile": OWN}
         elif path == "/account/leaky":
             body = {"heading": f"Account {int(q['id']):,}", "profile": VICTIM if q["id"] == "1000" else OWN}
         elif path == "/orders":
@@ -226,7 +229,8 @@ def test_business_logic_reply_marker_that_is_only_the_input_does_not_confirm(bas
     assert tamper(base, "/cart/safe", marker).verdict == "INCONCLUSIVE"
 
 
-@pytest.mark.parametrize("marker", ["1,000.00", "1 000", "1.000,00", "$10.00", "Total: $100,000"])
+@pytest.mark.parametrize("marker", ["1,000.00", "1 000", "1.000,00", "$10.00", "Total: $100,000",
+                                    "1&nbsp;000", "Sum 1&#160;000"])
 def test_business_logic_reformatted_echo_does_not_confirm(base, marker):
     v = verifier.verify("business_logic", get(base, "/cart/formatting?price=100"), point="price", value="1000",
                         state_marker=marker)
@@ -306,6 +310,12 @@ def account(base, endpoint, marker):
 @pytest.mark.parametrize("marker", ["1,000", "Account 1,000"])
 def test_idor_reformatted_id_never_confirms(base, marker):
     v = account(base, "/account/safe", marker)
+    assert v.verdict == "INCONCLUSIVE", v.to_text()
+
+
+@pytest.mark.parametrize("marker", ["1&nbsp;000", "Account 1&nbsp;000"])
+def test_idor_id_reformatted_with_an_html_entity_never_confirms(base, marker):
+    v = account(base, "/account/html", marker)
     assert v.verdict == "INCONCLUSIVE", v.to_text()
 
 

@@ -23,6 +23,7 @@ replied, and IDOR needs a victim datum the request did not already carry.
 from __future__ import annotations
 
 import base64
+import html
 import json
 import re
 import secrets
@@ -533,6 +534,7 @@ def _sent_numbers(request: dict, *also_sent: str) -> set[int]:
 def _label_with_our_number(marker: str, sent: set[int], control_text: str, control_sent: set[int]) -> bool:
     """True if `marker` is a label around a number we sent and the control reply has the same label around the
     number the control sent: "Account 1,000" for id=1000 and "Account 1,002" for id=1002 is an echo."""
+    marker, control_text = html.unescape(marker), html.unescape(control_text)   # 1&nbsp;000 is 1 000
     ours = [any(_same_number(n, s) for n in _numbers(m) for s in sent) for m in re.findall(_NUMBER, marker)]
     if not any(ours):
         return False
@@ -545,9 +547,10 @@ def _from_request(text: str, request: dict, *also_sent: str) -> bool:
     """True if we sent `text` ourselves, so a reply carrying it may only be repeating it. Reads the URL, headers
     and body (plus `also_sent`) through percent, JSON and base64 encoding, ignoring case. A bare number or
     amount counts however it is formatted."""
-    if re.search(r"\d", text) and not re.search(r"[^\W\d_]", text):
+    shown = html.unescape(text)
+    if re.search(r"\d", shown) and not re.search(r"[^\W\d_]", shown):
         sent = _sent_numbers(request, *also_sent)
-        if any(_same_number(n, s) for n in _numbers(text) for s in sent):
+        if any(_same_number(n, s) for n in _numbers(shown) for s in sent):
             return True
     body = request["body"] or ""
     blobs = [request["url"], body, *request["headers"].values(), *also_sent]
@@ -1174,7 +1177,6 @@ def _csrf_accepted(resp) -> bool:
 
 def _csrf_poc(req: dict, null_origin: bool) -> str:
     """HTML proof-of-concept for the forged request (values HTML-escaped)."""
-    import html
     method, url, body = req["method"].upper(), req["url"], req["body"] or ""
     ctype = req["headers"].get("Content-Type", "").split(";")[0].strip().lower()
     if method == "GET" or ctype == "application/x-www-form-urlencoded" or (method == "POST" and not body):
