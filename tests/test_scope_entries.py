@@ -15,6 +15,7 @@ def no_scope():
 
 
 @pytest.mark.parametrize("entry, target", [
+    ("0.0.0.0/0", "10.0.0.5"), ("224.0.0.0/4", "224.0.0.251"),     # wide, and meant that way
     # names
     ("*.admin.shop.test", "https://a.admin.shop.test/"), ("*.admin.shop.test", "x.y.admin.shop.test"),
     ("*.admin.shop.test", "http://A.Admin.Shop.Test./"), ("https://*.admin.shop.test/*", "a.admin.shop.test"),
@@ -88,7 +89,8 @@ def test_an_in_scope_wildcard_or_range_lets_through_only_what_it_names(entry, in
     assert {t: scope.check(t) for t in outside} == dict.fromkeys(outside, "unknown")
 
 
-@pytest.mark.parametrize("target", ["10.0.0.0/24", "10.0.0.1-50", "AS15169", "as15169", "2001:db8::/64", "2001:db8::1-2001:db8::9"])
+@pytest.mark.parametrize("target", ["10.0.0.0/24", "10.0.0.1-50", "AS15169", "as15169", "2001:db8::/64", "2001:db8::1-2001:db8::9",
+                                    "http://10.0.0.1-50/", "10.0.0.1-50:80", "https://10.0.0.1-50:8443/x"])
 @pytest.mark.parametrize("rules", [{"in_scope": ["10.0.0.0/8", "2001:db8::/32"]}, {"out_of_scope": ["192.0.2.7"]}])
 def test_many_hosts_at_once_are_refused_while_a_scope_is_set(target, rules):
     scope.set_scope(**rules)
@@ -97,6 +99,9 @@ def test_many_hosts_at_once_are_refused_while_a_scope_is_set(target, rules):
 
 
 UNREADABLE = [
+    "0x10.0.0.5", "0x10.0.0.*", "0x10.0.0.x", "0xa.*",                # hex is 16.0.0.5 to a scanner, not a wildcard
+    "10.0.0.5/2", "10.0.0.0/4", "2001:db8::5/3",                     # a digit is missing, and it would open a quarter of the internet
+    "web1.shop.test-web5", "web1.shop.test - web5",
     # a network or range nobody can be sure about
     "AS15169", "ASN15169", "10/8", "192.168/16", "10.0.0.0/33", "10.0.0.0/8/", "10.0.0.9-1", "10.0-3.0.1", "2001:db8::/200",
     "10.0.0.0/255.0.0.0", "10.0.0.5/0.0.0.0", "http://10.0.0.0/24", "10.0.*.0/24", "10.0.0.x/24", "10.1.x.x/16", "[2001:db8::]/32",
@@ -134,6 +139,8 @@ def test_a_text_where_a_list_belongs_is_not_read_letter_by_letter():
 
 
 @pytest.mark.parametrize("entry, host", [
+    ("v1.api-v1.shop.test", "v1.api-v1.shop.test"), ("db1.prod-db1.corp.test", "http://db1.prod-db1.corp.test/"),
+    ("0x0.test", "https://0x0.test/"), ("0xdf.example.test", "0xdf.example.test"), ("10.0.0.5/24", "10.0.0.9"),
     ("10.shop.test", "10.shop.test"), ("163.example", "163.example"), ("10.0.0.1.dns.example", "10.0.0.1.dns.example"),
     ("0.pool.shop.test", "0.pool.shop.test"), ("shop.test/2fa", "shop.test"), ("api.shop.test/1.1/users", "api.shop.test"),
     ("http://10.0.0.5/1.php", "10.0.0.5"), ("http://10.0.0.5:8080/2/index.html", "10.0.0.5"), ("shop.test:8443/24", "shop.test"),

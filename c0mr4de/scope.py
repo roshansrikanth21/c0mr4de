@@ -34,10 +34,11 @@ _NOT_A_NAME = re.compile(r"""
     | \d+ \. (?: .* \. \* | [\d*]+ - [\d*]+ (?: \. .* )? )             # 10.a.*, 172.16-31.xx
     | \d+ (?: \. [\d*-]+ )? ( \. [^.]+ ) \1{1,2}                       # 10.any.any.any, 172.16-31.any.any
     | \d+ (?: \. (?: [\dnxyz*-]+ | ([a-z]) \2* ) ){2} \. (?: [^.]+ | [\dnxyz*]+ - \d .* )   # 10.x.y.z, 192.168.aa.bb
-    | ( [a-z] [a-z-]* ) \d+ (?: \. .+ )? - \3 \d+ (?: \. .+ )?         # dc01-dc03, web1.example.com-web5.example.com
+    | ( [a-z] [a-z-]* ) \d+ ( \. .+ )? - \3 \d+ (?(4) (?: \4 )? | (?: \. .+ )? )   # dc01-dc03.test, web1.a.test-web5.a.test
+    | 0x [\da-f]* (?: \. [\dx*]+ )*                                    # 0x10.0.0.*
     """, re.VERBOSE)
-# addresses with a wildcard: 192.168.*.1, 10.0.0.x, 10.*, x.x.x.x
-_ENTRY_IPS = re.compile(r"(?=.*\d|([x*]+\.){3})(?=.*[x*])[\dx*]+(\.[\dx*]+){1,3}", re.ASCII)
+# addresses with a wildcard: 192.168.*.1, 10.0.0.x, 10.*, x.x.x.x, but 0x10 is hex
+_ENTRY_IPS = re.compile(r"(?!.*\b0x)(?=.*\d|([x*]+\.){3})(?=.*[x*])[\dx*]+(\.[\dx*]+){1,3}", re.ASCII)
 _SLASHLESS = re.compile(r"^(https?|wss?|ftp):/*", re.I)    # a browser reads http:host as http://host
 _BROWSER_STRIPS = "".join(map(chr, range(33)))
 
@@ -110,6 +111,8 @@ def _span(entry: str):
     try:
         if "/" in entry:
             net = ipaddress.ip_network(entry, strict=False)
+            if net.prefixlen < 8 and ipaddress.ip_interface(entry).ip != net[0]:
+                return None   # 10.0.0.5/2 is a /24 with a digit missing, and /2 is a quarter of the internet
             ends = net[0], net[-1]
         else:
             ends = ipaddress.ip_address(low), ipaddress.ip_address(high if dash else low)
@@ -198,7 +201,7 @@ def check(url: str) -> str:
             return "out"
         if not all(_HOSTLIKE.match(h) for h in hosts):
             return "unknown"  # one reading is not a host at all: fail closed
-        if (_scope["in"] or _scope["out"]) and is_network(url):
+        if (_scope["in"] or _scope["out"]) and any(map(is_network, {url, *hosts})):
             return "unknown"  # some of the hosts could be excluded: they have to be named one by one
         if _scope["in"] and not all(any(_covers(e, h) for e in _scope["in"]) for h in hosts):
             return "unknown"  # scope defined but host not listed
@@ -270,7 +273,7 @@ def block_tool_args(tool_name: str, args: dict) -> str | None:
         verdict = check(v)
         if verdict == "out":
             return f"BLOCKED: '{host_of(v)}' is explicitly OUT of scope. Refusing to call {tool_name}."
-        if verdict == "unknown" and is_network(v):
+        if verdict == "unknown" and (is_network(v) or is_network(host_of(v))):
             return (f"BLOCKED (fail-closed): '{v}' is a network range. While a scope is set, "
                     f"name one host at a time.")
         if verdict == "unknown":
