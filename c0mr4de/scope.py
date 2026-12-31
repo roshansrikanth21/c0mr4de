@@ -63,7 +63,7 @@ def _one_spelling(host: str) -> str:
     host = host.rstrip(".")
     try:
         if _NUMERIC_IPV4.fullmatch(host):
-            return socket.inet_ntoa(socket.inet_aton(host))
+            return socket.inet_ntoa(socket.inet_aton(re.sub(r"\b0x(?![\da-f])", "0", host)))   # 0x alone is 0 to a browser
         if ":" in host:
             ip = ipaddress.ip_address(host)
             return str(getattr(ip, "ipv4_mapped", None) or ip)
@@ -78,11 +78,17 @@ def _typed_host(url_or_host: str) -> str:
         return str(ip)   # urlparse would cut a bare IPv6 address at its first colon
     try:
         parts = urlparse(h if "://" in h else "//" + h)
-        if re.match(r"[\da-f]{0,4}:.*:", parts.netloc.rpartition("@")[2]):
-            return ""   # http://fd00::5/ lacks the brackets, and is not the host fd00
+        if re.match(r"([\da-f]{0,4}|[^:]*[^:\0-\x7f][^:]*):.*:", parts.netloc.rpartition("@")[2]):
+            return ""   # http://fd00::5/ lacks the brackets, and is not the host fd00. A full-width f is an f too
         return parts.hostname or ""
     except ValueError:
         return ""
+
+
+def _without_port(text: str) -> str:
+    """fd00::5 for fd00::5:80, which is an address of its own, but port 80 of fd00::5 to some tools"""
+    ip, _, port = text.strip().rpartition(":")
+    return _one_spelling(ip) if ":" in ip and port.isdigit() and _ip(ip) else ""
 
 
 def host_of(url_or_host: str) -> str:
@@ -163,7 +169,8 @@ def _entry(text, any_star: bool) -> str:
 def _entries(given, any_star: bool) -> list[str]:
     if not isinstance(given, (list, tuple, set)):
         raise ValueError(f"the scope has to be a list of entries, not {given!r}.")
-    return [_entry(x, any_star) for x in given if x is not None and str(x).strip()]
+    given = [x for x in given if x is not None and str(x).strip()]
+    return [_entry(x, any_star) for x in given] + [ip for x in given if any_star and (ip := _without_port(x))]
 
 
 def set_scope(in_scope: list[str] | None = None, out_of_scope: list[str] | None = None, focus: str = "") -> str:
@@ -198,15 +205,9 @@ def _covers(entry: str, host: str, implied: bool = False) -> bool:
         re.match(r"\*\.(?!\*\.)", entry) and fnmatchcase(host, entry[2:]) or "." not in entry and fnmatchcase(name, f"*.{entry}.*"))
 
 
-def _without_port(text: str) -> str:
-    """fd00::5 for fd00::5:80, which is an address of its own, but port 80 of fd00::5 to some tools"""
-    ip, _, port = text.strip().rpartition(":")
-    return _one_spelling(ip) if port.isdigit() and _ip(ip) else ""
-
-
 def _excluded(host: str) -> bool:
     """Exclusions win, except that an implied one gives way to that exact name in the in-scope list."""
-    return any(_covers(e, host, implied=host not in _scope["in"]) or host == _without_port(e) for e in _scope["out"])
+    return any(_covers(e, host, implied=host not in _scope["in"]) for e in _scope["out"])
 
 
 def check(url: str) -> str:

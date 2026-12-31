@@ -25,7 +25,7 @@ def no_scope():
     ("*shop.test", "http://shop.test/"), ("*.*.shop.test", "a.b.shop.test"),
     # addresses
     ("10.0.0.0/8", "http://10.1.2.3/"), ("10.0.0.0/8", "10.255.255.255"), ("10.9.9.9/8", "10.1.2.3"),
-    ("10.0.0.0/8", "http://0x0a010203/"), ("10.0.0.0/8", "http://167837955:8080/"),
+    ("10.0.0.0/8", "http://0x0a010203/"), ("10.0.0.5", "http://10.0x.5/"), ("10.0.0.5", "10.0x.0x.5"), ("10.0.0.0/8", "http://167837955:8080/"),
     ("::ffff:10.0.0.5", "http://10.0.0.5/"), ("::ffff:10.0.0.0/104", "10.1.2.3"),
     ("10.0.0.0/8", "http://[::ffff:10.1.2.3]/"), ("10.0.0.0/8", "010.1.2.3"), ("8.0.0.0/8", "010.1.2.3"),
     ("10.0.0.*", "10.0.0.7"), ("10.*", "10.1.2.3"), ("10.0.0.x", "10.0.0.7"), ("10.X.X.X", "http://10.1.2.3/"),
@@ -99,7 +99,7 @@ def test_many_hosts_at_once_are_refused_while_a_scope_is_set(target, rules):
     assert "network range" in scope.block_tool_args("nmap", {"target": target})
 
 
-@pytest.mark.parametrize("target", ["http://fd00::5/", "http://[::1]@fd00::5/", "https://u@fd00::5:8443/x", "fd00::/8:80", "http:fd00::5", "http://fd00::1-fd00::9/"])
+@pytest.mark.parametrize("target", ["http://fd00::5/", "http://[::1]@fd00::5/", "http://\uff46d00::5/", "\uff46d00::5", "f\u00add00::5:80", "https://u@fd00::5:8443/x", "fd00::/8:80", "http:fd00::5", "http://fd00::1-fd00::9/"])
 @pytest.mark.parametrize("rules", [{}, {"in_scope": ["fd00::/8", "fd00"]}, {"out_of_scope": ["fd00::5"]}])
 def test_an_ipv6_address_without_brackets_in_a_url_is_no_host(target, rules):
     """Clients disagree on what it means: it must not pass as the host fd00."""
@@ -120,6 +120,8 @@ def test_a_port_glued_to_an_excluded_ipv6_address_does_not_hide_it():
     for target in ("fd00::5:80", "fd00::5", "http://[fd00::5]/"):
         assert scope.check(target) == "out"
     assert scope.check("fd00::6") == "in"
+    scope.set_scope(out_of_scope=["[fd00::5:80]"])           # brackets leave no port to guess
+    assert scope.check("fd00::5:80") == "out" and scope.check("fd00::5") == "in"
 
 
 def test_an_address_pattern_that_is_also_a_name_excludes_both():
