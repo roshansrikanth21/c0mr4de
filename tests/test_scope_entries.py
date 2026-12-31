@@ -106,7 +106,7 @@ UNREADABLE = [
     "10.0.0.0/24:443", "10.0.0.0/8#internal", "10.0.0.0/24-10.0.9.0/24", "10.0.xx.yy", "10.0.0.nnn", "10.0.1.xxx-10.0.5.xxx",
     "10.a.b.*", "192.168.a.*", "10.any.any.any", "172.16.any.any", "192.168.001.*", "10.0.0.0/24/tcp", "_admin.a.test_",
     "http://10.0.0.0/24#lab", "http://10.0.0.0/24(lab)", "10.0.0.0:443/24", "172.16-31.any.any", "192.168.aa.bb",
-    "dc01-dc03", "dc01-dc03.corp.test", "srv-db1-srv-db5.corp.test", "web01.shop.test-web05.shop.test",
+    "172.16-31.xx", "dc01-dc03", "dc01-dc03.corp.test", "*.dc01-dc03.corp.test", "srv-db1-srv-db5.corp.test", "web01.shop.test-web05.shop.test",
     # more than one entry, or an entry and a remark
     "10.0.0.0/8 (internal)", "fd00::/8 (internal)", "fe80::/10;", "10.0.0.0/24;10.0.1.0/24", "10.0.0.1 10.0.0.2",
     "10.0.0.1 to 10.0.0.9", "a.test b.test", "a.test\nb.test", "a.test\tDomain", "a.test - b.test", "a.test:443 b.test:443",

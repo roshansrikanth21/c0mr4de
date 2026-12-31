@@ -31,7 +31,7 @@ _ENTRY_NAME = re.compile(rf"(?=.*[a-z]|[*.]+\Z){_LABEL}"
 # looks like a host name but is meant as something else, so as a host name it would protect nothing
 _NOT_A_NAME = re.compile(r"""
     asn?\d+ | https?                                                    # AS15169, https//example.com
-    | \d+ \. .* \. \*                                                  # 10.a.*, 192.168.0-5.*
+    | \d+ \. (?: .* \. \* | [\d*]+ - [\d*]+ (?: \. .* )? )             # 10.a.*, 172.16-31.xx
     | \d+ (?: \. [\d*-]+ )? ( \. [^.]+ ) \1{1,2}                       # 10.any.any.any, 172.16-31.any.any
     | \d+ (?: \. (?: [\dnxyz*-]+ | ([a-z]) \2* ) ){2} \. (?: [^.]+ | [\dnxyz*]+ - \d .* )   # 10.x.y.z, 192.168.aa.bb
     | ( [a-z] [a-z-]* ) \d+ (?: \. .+ )? - \3 \d+ (?: \. .+ )?         # dc01-dc03, web1.example.com-web5.example.com
@@ -137,7 +137,7 @@ def _entry(text, any_star: bool) -> str:
         host = host[1:] if host.startswith(".*") else "*" + host if host.startswith(".") else host
         front, star, rest = host.rpartition("*.")
         host = front + star + _one_spelling(rest)
-        clear = (_ENTRY_NAME.fullmatch(host) and not _NOT_A_NAME.fullmatch(host) and not _ENTRY_IPS.fullmatch(host)
+        clear = (_ENTRY_NAME.fullmatch(host) and not _NOT_A_NAME.fullmatch(host.removeprefix("*.")) and not _ENTRY_IPS.fullmatch(host)
                  and (not mask or scheme or port or letters)   # shop.test/24 is a range too, shop.test/2fa a page
                  and (any_star or "*" not in host.removeprefix("*."))
                  and not re.fullmatch(r"[\da-f]{1,4}:\*", host + port))   # fd00:* is meant as IPv6
