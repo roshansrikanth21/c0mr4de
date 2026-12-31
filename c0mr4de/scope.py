@@ -39,6 +39,8 @@ _NOT_A_NAME = re.compile(r"""
     """, re.VERBOSE)
 # addresses with a wildcard: 192.168.*.1, 10.0.0.x, 10.*, x.x.x.x, but 0x10 is hex
 _ENTRY_IPS = re.compile(r"(?!.*\b0x)(?=.*\d|([x*]+\.){3})(?=.*[x*])[\dx*]+(\.[\dx*]+){1,3}", re.ASCII)
+# the same as a target, inside a URL too: 10.0.0.1-50, 10.0.0-5.1, 10.0.0.x. as400, 192-168-1-10 and 123.xxx are one host
+_MANY_IPS = re.compile(r"(?=.*[x-])[\dx-]+(\.[\dx-]+){3,}")
 _SLASHLESS = re.compile(r"^(https?|wss?|ftp):/*", re.I)    # a browser reads http:host as http://host
 _BROWSER_STRIPS = "".join(map(chr, range(33)))
 
@@ -76,7 +78,7 @@ def _typed_host(url_or_host: str) -> str:
         return str(ip)   # urlparse would cut a bare IPv6 address at its first colon
     try:
         parts = urlparse(h if "://" in h else "//" + h)
-        if "[" not in parts.netloc and parts.netloc.rpartition("@")[2].count(":") > 1:
+        if re.match(r"[\da-f]{0,4}:.*:", parts.netloc.rpartition("@")[2]):
             return ""   # http://fd00::5/ lacks the brackets, and is not the host fd00
         return parts.hostname or ""
     except ValueError:
@@ -105,7 +107,7 @@ def is_network(value: str) -> bool:
 
 def _many_hosts(target: str) -> bool:
     """10.0.0.0/24, but also http://10.0.0.1-50/ and 10.0.0.x"""
-    return is_network(target) or any(is_network(h) or _ENTRY_IPS.fullmatch(h) for h in readings(target))
+    return is_network(target) or any(_MANY_IPS.fullmatch(h) for h in readings(target))
 
 
 def _span(entry: str):
@@ -119,7 +121,8 @@ def _span(entry: str):
     try:
         if "/" in entry:
             net = ipaddress.ip_network(entry, strict=False)
-            if net.prefixlen < 8 and ipaddress.ip_interface(entry).ip != net[0]:
+            narrow = net.prefixlen >= (16 if net.version == 4 else 32) or net.prefixlen >= 8 and net.is_private
+            if ipaddress.ip_interface(entry).ip != net[0] and not narrow:
                 return None   # 10.0.0.5/2 is a /24 with a digit missing, and /2 is a quarter of the internet
             ends = net[0], net[-1]
         else:
@@ -143,7 +146,6 @@ def _entry(text, any_star: bool) -> str:
     if _ip(host) or _ENTRY_IPS.fullmatch(host):   # 10.0.0.x/24 is a range we can't read, http://10.0.0.5/1.php a page
         clear = (not mask or scheme and letters) and (
             _ip(host) or any_star and all(_ip("0.0.0." + n) for n in re.findall(r"\d+", host)))
-        host = host.replace("x", "*")
     else:
         host = host[1:] if host.startswith(".*") else "*" + host if host.startswith(".") else host
         front, star, rest = host.rpartition("*.")
@@ -189,24 +191,29 @@ def _covers(entry: str, host: str, implied: bool = False) -> bool:
     if span := _span(entry):
         ip = _ip(host)
         return ip is not None and ip.version == span[0].version and span[0] <= ip <= span[1]
-    if _ENTRY_IPS.fullmatch(entry):
-        return _ip(host) is not None and fnmatchcase(host, entry)
+    if _ENTRY_IPS.fullmatch(entry) and (_ip(host) or "*" in entry):   # 123.xxx is 123.*.*.* and a name
+        return _ip(host) is not None and fnmatchcase(host, entry.replace("x", "*"))
     name = "." + host
     return fnmatchcase(name, "*." + entry) or implied and (   # a name covers its subdomains too
         re.match(r"\*\.(?!\*\.)", entry) and fnmatchcase(host, entry[2:]) or "." not in entry and fnmatchcase(name, f"*.{entry}.*"))
 
 
+def _without_port(text: str) -> str:
+    """fd00::5 for fd00::5:80, which is an address of its own, but port 80 of fd00::5 to some tools"""
+    ip, _, port = text.strip().rpartition(":")
+    return _one_spelling(ip) if port.isdigit() and _ip(ip) else ""
+
+
 def _excluded(host: str) -> bool:
     """Exclusions win, except that an implied one gives way to that exact name in the in-scope list."""
-    return any(_covers(e, host, implied=host not in _scope["in"]) for e in _scope["out"])
+    return any(_covers(e, host, implied=host not in _scope["in"]) or host == _without_port(e) for e in _scope["out"])
 
 
 def check(url: str) -> str:
     """'out' (explicitly out of scope - block), 'in' (allowed), or 'unknown'."""
     hosts = readings(url)   # every reading has to pass
-    glued = _ip((url or "").strip().rpartition(":")[0])   # fd00::5:80 is an address, but port 80 of fd00::5 to some tools
     with _lock:
-        if any(_excluded(h) for h in {*hosts, str(glued or "")} if h):
+        if any(_excluded(h) for h in {*hosts, _without_port(url or "")} if h):
             return "out"
         if not all(_HOSTLIKE.match(h) for h in hosts):
             return "unknown"  # one reading is not a host at all: fail closed

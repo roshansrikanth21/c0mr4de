@@ -99,7 +99,7 @@ def test_many_hosts_at_once_are_refused_while_a_scope_is_set(target, rules):
     assert "network range" in scope.block_tool_args("nmap", {"target": target})
 
 
-@pytest.mark.parametrize("target", ["http://fd00::5/", "https://u@fd00::5:8443/x", "fd00::/8:80", "http:fd00::5", "http://fd00::1-fd00::9/"])
+@pytest.mark.parametrize("target", ["http://fd00::5/", "http://[::1]@fd00::5/", "https://u@fd00::5:8443/x", "fd00::/8:80", "http:fd00::5", "http://fd00::1-fd00::9/"])
 @pytest.mark.parametrize("rules", [{}, {"in_scope": ["fd00::/8", "fd00"]}, {"out_of_scope": ["fd00::5"]}])
 def test_an_ipv6_address_without_brackets_in_a_url_is_no_host(target, rules):
     """Clients disagree on what it means: it must not pass as the host fd00."""
@@ -113,11 +113,33 @@ def test_a_port_glued_to_an_excluded_ipv6_address_does_not_hide_it():
     assert scope.check("[2001:db8::5:80]") == "in" and scope.check("2001:db8::6") == "in"
     scope.set_scope(in_scope=["2001:db8::1:5"], out_of_scope=[])
     assert scope.check("2001:db8::1:5") == "in"
+    scope.set_scope(in_scope=["fd00::/64"], out_of_scope=["fd00::1", "10.0.0.5"])
+    assert scope.check("fd00::1:beef") == "in"               # beef is no port
+    assert scope.check("::ffff:a00:5:80") == "out"           # port 80 of 10.0.0.5
+    scope.set_scope(in_scope=[], out_of_scope=["fd00::5:80"])
+    for target in ("fd00::5:80", "fd00::5", "http://[fd00::5]/"):
+        assert scope.check(target) == "out"
+    assert scope.check("fd00::6") == "in"
+
+
+def test_an_address_pattern_that_is_also_a_name_excludes_both():
+    scope.set_scope(out_of_scope=["123.xxx", "10.*"])
+    for target in ("123.4.5.6", "http://123.xxx/", "www.123.xxx", "10.4.5.6"):
+        assert scope.check(target) == "out"
+    assert scope.check("12.xxx") == "in" and scope.check("10.shop.test") == "in"
+
+
+@pytest.mark.parametrize("target", ["http://as400/", "http://192-168-1-10/", "http://123.xxx/", "http:shop.test:8080/"])
+@pytest.mark.parametrize("rules", [{}, {"out_of_scope": ["10.0.0.9"]}])
+def test_a_name_that_only_looks_like_many_hosts_is_one_host(target, rules):
+    scope.set_scope(**rules)
+    assert scope.check(target) == "in"
 
 
 UNREADABLE = [
     "0x10.0.0.5", "0x10.0.0.*", "0x10.0.0.x", "0xa.*",                # hex is 16.0.0.5 to a scanner, not a wildcard
-    "10.0.0.5/2", "10.0.0.0/4", "2001:db8::5/3",                     # a digit is missing, and it would open a quarter of the internet
+    "10.0.0.5/2", "10.0.0.5/0", "10.0.0.0/4", "2001:db8::5/3",       # a digit is missing, and it would open a quarter of the internet
+    "198.51.100.5/9", "203.0.113.9/8", "192.168.1.5/8", "2001:db8::5/12",
     "web1.shop.test-web5", "web1.shop.test - web5",
     # a network or range nobody can be sure about
     "AS15169", "ASN15169", "10/8", "192.168/16", "10.0.0.0/33", "10.0.0.0/8/", "10.0.0.9-1", "10.0-3.0.1", "2001:db8::/200",
@@ -158,6 +180,7 @@ def test_a_text_where_a_list_belongs_is_not_read_letter_by_letter():
 @pytest.mark.parametrize("entry, host", [
     ("v1.api-v1.shop.test", "v1.api-v1.shop.test"), ("db1.prod-db1.corp.test", "http://db1.prod-db1.corp.test/"),
     ("0x0.test", "https://0x0.test/"), ("0xdf.example.test", "0xdf.example.test"), ("10.0.0.5/24", "10.0.0.9"),
+    ("127.0.0.1/8", "127.9.9.9"), ("172.16.5.4/12", "172.31.0.1"), ("198.51.100.5/16", "198.51.7.7"), ("2001:db8::5/32", "2001:db8:7::1"),
     ("10.shop.test", "10.shop.test"), ("163.example", "163.example"), ("10.0.0.1.dns.example", "10.0.0.1.dns.example"),
     ("0.pool.shop.test", "0.pool.shop.test"), ("shop.test/2fa", "shop.test"), ("api.shop.test/1.1/users", "api.shop.test"),
     ("http://10.0.0.5/1.php", "10.0.0.5"), ("http://10.0.0.5:8080/2/index.html", "10.0.0.5"), ("shop.test:8443/24", "shop.test"),
