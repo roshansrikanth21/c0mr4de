@@ -75,7 +75,10 @@ def _typed_host(url_or_host: str) -> str:
     if ip := _ip(h):
         return str(ip)   # urlparse would cut a bare IPv6 address at its first colon
     try:
-        return urlparse(h if "://" in h else "//" + h).hostname or ""
+        parts = urlparse(h if "://" in h else "//" + h)
+        if "[" not in parts.netloc and parts.netloc.rpartition("@")[2].count(":") > 1:
+            return ""   # http://fd00::5/ lacks the brackets, and is not the host fd00
+        return parts.hostname or ""
     except ValueError:
         return ""
 
@@ -98,6 +101,11 @@ def readings(url: str) -> set[str]:
 def is_network(value: str) -> bool:
     value = (value or "").strip()
     return bool(_NETWORK.fullmatch(value)) and not _ip(value)
+
+
+def _many_hosts(target: str) -> bool:
+    """10.0.0.0/24, but also http://10.0.0.1-50/ and 10.0.0.x"""
+    return is_network(target) or any(is_network(h) or _ENTRY_IPS.fullmatch(h) for h in readings(target))
 
 
 def _span(entry: str):
@@ -196,12 +204,13 @@ def _excluded(host: str) -> bool:
 def check(url: str) -> str:
     """'out' (explicitly out of scope - block), 'in' (allowed), or 'unknown'."""
     hosts = readings(url)   # every reading has to pass
+    glued = _ip((url or "").strip().rpartition(":")[0])   # fd00::5:80 is an address, but port 80 of fd00::5 to some tools
     with _lock:
-        if any(_excluded(h) for h in hosts if h):
+        if any(_excluded(h) for h in {*hosts, str(glued or "")} if h):
             return "out"
         if not all(_HOSTLIKE.match(h) for h in hosts):
             return "unknown"  # one reading is not a host at all: fail closed
-        if (_scope["in"] or _scope["out"]) and any(map(is_network, {url, *hosts})):
+        if (_scope["in"] or _scope["out"]) and _many_hosts(url):
             return "unknown"  # some of the hosts could be excluded: they have to be named one by one
         if _scope["in"] and not all(any(_covers(e, h) for e in _scope["in"]) for h in hosts):
             return "unknown"  # scope defined but host not listed
@@ -273,7 +282,7 @@ def block_tool_args(tool_name: str, args: dict) -> str | None:
         verdict = check(v)
         if verdict == "out":
             return f"BLOCKED: '{host_of(v)}' is explicitly OUT of scope. Refusing to call {tool_name}."
-        if verdict == "unknown" and (is_network(v) or is_network(host_of(v))):
+        if verdict == "unknown" and _many_hosts(v):
             return (f"BLOCKED (fail-closed): '{v}' is a network range. While a scope is set, "
                     f"name one host at a time.")
         if verdict == "unknown":

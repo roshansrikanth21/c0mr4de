@@ -90,12 +90,29 @@ def test_an_in_scope_wildcard_or_range_lets_through_only_what_it_names(entry, in
 
 
 @pytest.mark.parametrize("target", ["10.0.0.0/24", "10.0.0.1-50", "AS15169", "as15169", "2001:db8::/64", "2001:db8::1-2001:db8::9",
-                                    "http://10.0.0.1-50/", "10.0.0.1-50:80", "https://10.0.0.1-50:8443/x"])
+                                    "http://10.0.0.1-50/", "10.0.0.1-50:80", "https://10.0.0.1-50:8443/x",
+                                    "10.0.0.x", "http://10.0.0.x/", "10.0.x.x:80"])
 @pytest.mark.parametrize("rules", [{"in_scope": ["10.0.0.0/8", "2001:db8::/32"]}, {"out_of_scope": ["192.0.2.7"]}])
 def test_many_hosts_at_once_are_refused_while_a_scope_is_set(target, rules):
     scope.set_scope(**rules)
     assert scope.check(target) == "unknown"
     assert "network range" in scope.block_tool_args("nmap", {"target": target})
+
+
+@pytest.mark.parametrize("target", ["http://fd00::5/", "https://u@fd00::5:8443/x", "fd00::/8:80", "http:fd00::5", "http://fd00::1-fd00::9/"])
+@pytest.mark.parametrize("rules", [{}, {"in_scope": ["fd00::/8", "fd00"]}, {"out_of_scope": ["fd00::5"]}])
+def test_an_ipv6_address_without_brackets_in_a_url_is_no_host(target, rules):
+    """Clients disagree on what it means: it must not pass as the host fd00."""
+    scope.set_scope(**rules)
+    assert scope.check(target) == "unknown"
+
+
+def test_a_port_glued_to_an_excluded_ipv6_address_does_not_hide_it():
+    scope.set_scope(out_of_scope=["2001:db8::5"])
+    assert scope.check("2001:db8::5:80") == "out"            # an address of its own, but port 80 of the excluded one to some tools
+    assert scope.check("[2001:db8::5:80]") == "in" and scope.check("2001:db8::6") == "in"
+    scope.set_scope(in_scope=["2001:db8::1:5"], out_of_scope=[])
+    assert scope.check("2001:db8::1:5") == "in"
 
 
 UNREADABLE = [
